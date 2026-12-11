@@ -1,0 +1,8 @@
+strategy,candidate,parameters,validation_mean_findings
+logistic_l2,0,"{""C"": 0.01}",1.0
+logistic_l2,1,"{""C"": 0.1}",1.0
+logistic_l2,2,"{""C"": 1.0}",1.0
+logistic_l2,3,"{""C"": 10.0}",1.0
+xgboost,0,"{""max_depth"": 1}",1.0
+xgboost,1,"{""max_depth"": 2}",1.0
+xgboost,2,"{""max_depth"": 3}",1.0

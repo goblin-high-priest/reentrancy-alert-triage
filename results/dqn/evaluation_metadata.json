@@ -1,0 +1,24 @@
+{
+  "seed": 42,
+  "budgets": [
+    25,
+    50,
+    100
+  ],
+  "separate_run_per_budget": true,
+  "model_sha256": "aa194e5245177229aaf0a895bbc61d107745d61bcc94b2e39ea0e64e1c3d8317",
+  "training_metadata_sha256": "7b5ea52c27562da290b9b7260b51624dfefe3d1b449fbc28c5dcd1c8102c1b31",
+  "model_frozen": true,
+  "history_for_all_policies": "Full original historical partition, including inner validation labels.",
+  "prepared_input_checksums": {
+    "history.csv": "f0e3ea59b765c0a8078358ea07cd7b9bcb1d96c386c78f02bd5270d58a7dccc2",
+    "evaluation_features.csv": "8e9b1624d40984899fc5bb1ec86431fad88685af469740286df9e3cb87d079df",
+    "evaluation_labels.csv": "555a551e673ff54972e1e4cd5768b6015aebc1a88bb46e61da5fd039d497f425",
+    "split_manifest.json": "aa78625ae0cf538098048d7d958ce4601b14aee943d9b4198cf01da99f3cf1fc"
+  },
+  "outputs": {
+    "evaluation_summary.csv": "06b6f927a00e178fb4e71e4768c64f8f335abeaa2525d384a7c6ee9ed14632f6",
+    "evaluation_trace.csv": "1b3991c2149221da1244137092327faf7ba38fbcafe556167f289d8cb743f758"
+  },
+  "warning": "Previously inspected outer benchmark; not a new blind test. No tuning from these scores."
+}

@@ -1,0 +1,61 @@
+{
+  "repository": "https://github.com/InPlusLab/ReentrancyStudy-Data",
+  "commit": "e3e089c4d119ac4de1398345c525f06dc4f2ef96",
+  "archive_url": "https://codeload.github.com/InPlusLab/ReentrancyStudy-Data/tar.gz/e3e089c4d119ac4de1398345c525f06dc4f2ef96",
+  "download_verified_at": "2026-12-02T03:19:21.356898-06:00",
+  "archive_bytes": 696420900,
+  "archive_sha256": "1a2d6a70ae1903094d54da3fa7f00295d28fb4c2e75f3187b4c87ebbc7a93e45",
+  "archive_members": 162692,
+  "extracted_files_by_category": {
+    "root_files": 7,
+    "deduplicated_smart_contracts": 21212,
+    "paper": 1,
+    "reentrant_contracts": 46
+  },
+  "extracted_bytes": 354364496,
+  "csv_rows": 139424,
+  "unique_addresses": 139424,
+  "scanner_columns": [
+    "oyente",
+    "mythril",
+    "securify1",
+    "securify2",
+    "smartian",
+    "sailfish"
+  ],
+  "all_label_counts": {
+    "0": 123169,
+    "N/A": 16209,
+    "1": 46
+  },
+  "flagged_contracts": 21212,
+  "flagged_label_counts": {
+    "0": 21166,
+    "1": 46
+  },
+  "flagged_source_files": 21212,
+  "missing_flagged_sources": [],
+  "hash_mapping_entries": 139424,
+  "contract_metadata_rows": 139424,
+  "contract_metadata_columns": [
+    "ContractAddress",
+    "ContractName",
+    "CompilerVersion",
+    "OptimizationUsed",
+    "Runs",
+    "ConstructorArguments",
+    "EVMVersion",
+    "Library",
+    "LicenseType",
+    "Proxy",
+    "Implementation",
+    "SwarmSource"
+  ],
+  "scope": "Full repository retained in archive. Extracted all root files, paper and labeled reentrant contracts, plus source files for all flagged candidates. Other source files and raw scanner outputs remain in archive.",
+  "caveats": [
+    "The CSV contains 46 positive labels in the flagged subset; the paper reports 31. Do not conflate these counts.",
+    "A positive label is an author-provided annotation, not independent exploit verification by this project.",
+    "N/A scanner output is missing analysis and must not be treated as a zero.",
+    "No experiments or train/evaluation splits have been run."
+  ]
+}

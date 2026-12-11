@@ -1,0 +1,10 @@
+strategy,budget,findings,reviewed_patterns,feedback_changed_top_set_steps,selected_outside_initial_top_steps,selected_outside_current_mean_top_steps
+random,25,0,14,,,
+random,50,0,23,,,
+random,100,0,32,,,
+static,25,3,15,0,0,0
+static,50,6,26,0,0,0
+static,100,6,46,0,0,0
+greedy,25,4,18,15,5,0
+greedy,50,5,32,40,27,0
+greedy,100,5,53,90,72,0

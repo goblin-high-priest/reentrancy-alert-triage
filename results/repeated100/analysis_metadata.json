@@ -1,0 +1,20 @@
+{
+  "protocol_sha256": "66a110a863181ff259c896459d72ea3a127ff2a714d67d0ad95c829c6ce21dc4",
+  "episodes": 2100,
+  "review_steps": 122500,
+  "seed42_full_trace_matches_pilot": true,
+  "all_budgets_and_no_duplicate_addresses_verified": true,
+  "family_elapsed_seconds": {
+    "baseline": 34.11833445800585,
+    "supervised": 22.364921583008254,
+    "dqn": 34.666053416993236
+  },
+  "output_checksums": {
+    "all_runs.csv": "cccfb4979ddcece340f45181b2dde7aabd8269b465e8c3b771525ac9bb15c1e0",
+    "summary.csv": "cc314c2408f915250900f600cbbdcc34bd9de1500efe66424d8b6503d3a1b4b9",
+    "paired_vs_static.csv": "f9a94242de587b8c05fbb7062c675083138479ce7f6de2681ba1a42b7a5409d7",
+    "finding_distribution.csv": "5ee60b91a95a85ae177037f3be2ac29981ce6d951e39135c02b7eda5a3186569"
+  },
+  "interpretation": "Conditional selection randomness on ONE fixed pool with 8 reference positives; not uncertainty over new data or training seeds.",
+  "pairing_note": "Same seed IDs pair runs; algorithms consume random draws differently, so paths are not identical common random choices."
+}

@@ -1,0 +1,4 @@
+split,contracts,code_groups,patterns,positive_contracts,negative_contracts,positive_code_groups,positive_rate
+all,21212,9970,212,46,21166,23,0.0021685838204789742
+history,13957,6979,200,38,13919,16,0.002722648133553056
+evaluation,7255,2991,162,8,7247,7,0.0011026878015161956

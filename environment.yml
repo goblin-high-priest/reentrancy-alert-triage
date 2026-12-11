@@ -1,0 +1,22 @@
+name: ie498
+channels:
+  - defaults
+dependencies:
+  - python=3.11
+  - numpy
+  - pandas
+  - scipy
+  - scikit-learn
+  - matplotlib
+  - seaborn
+  - tqdm
+  - joblib
+  - jupyterlab
+  - ipykernel
+  - nbformat
+  - nbclient
+  - pytest
+  - pip
+  - pip:
+      - torch==2.15.0
+      - xgboost==3.2.0

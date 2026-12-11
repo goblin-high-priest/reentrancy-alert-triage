@@ -1,0 +1,10 @@
+{
+  "family": "dqn",
+  "elapsed_seconds": 34.666053416993236,
+  "episodes": 300,
+  "protocol_sha256": "66a110a863181ff259c896459d72ea3a127ff2a714d67d0ad95c829c6ce21dc4",
+  "output_checksums": {
+    "dqn_trace.csv.gz": "bb2a2967d4ed50dbff7afd72a2297a53faa021cd6f3a810162a067014a19aa3d",
+    "dqn_runs.csv": "e9ffb2b6959bf107a64a5e2e761668123f99c748742f4ba353a567b8a5ebd42f"
+  }
+}

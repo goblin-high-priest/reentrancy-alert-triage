@@ -1,0 +1,132 @@
+{
+  "checked_on": "2026-12-02",
+  "versions": [
+    {
+      "commit": "46793d23e68b4db4b997506dd9d0c8e0c043f1e6",
+      "date_utc": "2023-01-30T01:50:26Z",
+      "commit_message": "init dataset",
+      "commit_url": "https://github.com/InPlusLab/ReentrancyStudy-Data/commit/46793d23e68b4db4b997506dd9d0c8e0c043f1e6",
+      "sha256": "93d6a7987d65818273f54370c72287948b0c0f72621084867879ef8cbf13cf9d",
+      "rows": 139424,
+      "flagged_rows": 21212,
+      "positive_count": 34,
+      "positive_per_scanner": {
+        "oyente": 25,
+        "mythril": 26,
+        "securify1": 15,
+        "securify2": 3,
+        "smartian": 7,
+        "sailfish": 19
+      }
+    },
+    {
+      "commit": "2974f40254a65677205eec1699a23f7e2224ec4a",
+      "date_utc": "2023-06-05T06:33:32Z",
+      "commit_message": "update reentrant_contracts, add 7 reentrant contracts.",
+      "commit_url": "https://github.com/InPlusLab/ReentrancyStudy-Data/commit/2974f40254a65677205eec1699a23f7e2224ec4a",
+      "sha256": "540c16559b86889d06dffe135301af0ced25ef2e4daae5510f768c711510fcfc",
+      "rows": 139424,
+      "flagged_rows": 21212,
+      "positive_count": 41,
+      "positive_per_scanner": {
+        "oyente": 32,
+        "mythril": 30,
+        "securify1": 22,
+        "securify2": 3,
+        "smartian": 7,
+        "sailfish": 26
+      },
+      "added_addresses": [],
+      "removed_addresses": [],
+      "label_changes": [
+        {
+          "address": "0x4e73b32ed6c35f570686b89848e5f39f20ecc106",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0xa5d6accc5695327f65cbf38da29198df53efdcf0",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0xaae1f51cf3339f18b6d3f3bdc75a5facd744b0b8",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0xb5e1b1ee15c6fa0e48fce100125569d430f1bd12",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0xb93430ce38ac4a6bb47fb1fc085ea669353fd89e",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0xbaf51e761510c1a11bf48dd87c0307ac8a8c8a4f",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0xbe4041d55db380c5ae9d4a9b9703f1ed4e7e3888",
+          "old": "0",
+          "new": "1"
+        }
+      ],
+      "non_label_changed_addresses": []
+    },
+    {
+      "commit": "5b6be0f6be24591f1455e3467d956c397357abd3",
+      "date_utc": "2024-10-28T08:34:11Z",
+      "commit_message": "update dataset",
+      "commit_url": "https://github.com/InPlusLab/ReentrancyStudy-Data/commit/5b6be0f6be24591f1455e3467d956c397357abd3",
+      "sha256": "42c3b98ccd77f51dbb561ab7178425ea69e10abbfe10a8dad3133bbb018e0073",
+      "rows": 139424,
+      "flagged_rows": 21212,
+      "positive_count": 46,
+      "positive_per_scanner": {
+        "oyente": 37,
+        "mythril": 35,
+        "securify1": 22,
+        "securify2": 3,
+        "smartian": 7,
+        "sailfish": 26
+      },
+      "added_addresses": [],
+      "removed_addresses": [],
+      "label_changes": [
+        {
+          "address": "0x53a9694a87afd4205296554385f7ef59baaf1843",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0x8a347485eaa69206eb1a299472eb7495e36448bb",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0x8db0ee1483fbe9db734d8a5e885dc55adfee21a5",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0xaa4f28fe9d4819fc9e6033e93b0cb0362d132841",
+          "old": "0",
+          "new": "1"
+        },
+        {
+          "address": "0xba40f56b536a297139570e0a4c74546dd27fd0f0",
+          "old": "0",
+          "new": "1"
+        }
+      ],
+      "non_label_changed_addresses": []
+    }
+  ],
+  "latest_csv_identical_to_local": true,
+  "unresolved": "Author website PDF reports 31 positives. No 31-positive snapshot is present among the three CSV revisions returned by GitHub history. Reasons behind individual label revisions have not been independently verified.",
+  "source_annotation_warning": "2024 commit adds // <yes> Reentrancy to five source files in deduplicated_smart_contracts; annotations must not become predictive features."
+}

@@ -1,0 +1,19 @@
+# Raw upstream data and full archive (~1 GB).
+# Re-create with data/provenance/prepare_download.py (pinned commit e3e089c).
+data/raw/
+data/downloads/
+
+# Derived file over GitHub's 100 MB limit; regenerate with prepare_data.py
+data/processed/grouping_edges.csv
+
+# Local paper/label-history review scratch (contains third-party PDFs)
+.paper-review/
+
+# Python / Jupyter
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store

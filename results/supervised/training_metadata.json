@@ -1,0 +1,184 @@
+{
+  "grids": {
+    "logistic_l2": [
+      {
+        "C": 0.01
+      },
+      {
+        "C": 0.1
+      },
+      {
+        "C": 1.0
+      },
+      {
+        "C": 10.0
+      }
+    ],
+    "xgboost": [
+      {
+        "max_depth": 1
+      },
+      {
+        "max_depth": 2
+      },
+      {
+        "max_depth": 3
+      }
+    ]
+  },
+  "training_seed": 498,
+  "split_seed": 498,
+  "validation_group_fraction": 0.2,
+  "budgets": [
+    25,
+    50,
+    100
+  ],
+  "validation_seeds": [
+    101,
+    102,
+    103
+  ],
+  "selection_rule": "Mean cumulative findings across validation budgets and seeds; first candidate wins ties.",
+  "selected_models": {
+    "logistic_l2": {
+      "parameters": {
+        "C": 0.01
+      },
+      "validation_mean_findings": 1.0,
+      "full_model_parameters": {
+        "C": 0.01,
+        "class_weight": null,
+        "dual": false,
+        "fit_intercept": true,
+        "intercept_scaling": 1,
+        "l1_ratio": 0.0,
+        "max_iter": 3000,
+        "n_jobs": null,
+        "penalty": "deprecated",
+        "random_state": 498,
+        "solver": "lbfgs",
+        "tol": 1e-08,
+        "verbose": 0,
+        "warm_start": false
+      },
+      "filename": "logistic_l2.joblib",
+      "sha256": "b9337c0e9342b474e094bf1f44009ca8b596a1a088517fdd84ef91b768eb5edd"
+    },
+    "xgboost": {
+      "parameters": {
+        "max_depth": 1
+      },
+      "validation_mean_findings": 1.0,
+      "full_model_parameters": {
+        "objective": "binary:logistic",
+        "base_score": null,
+        "booster": null,
+        "callbacks": null,
+        "colsample_bylevel": null,
+        "colsample_bynode": null,
+        "colsample_bytree": 1.0,
+        "device": "cpu",
+        "early_stopping_rounds": null,
+        "enable_categorical": false,
+        "eval_metric": "logloss",
+        "feature_types": null,
+        "feature_weights": null,
+        "gamma": null,
+        "grow_policy": null,
+        "importance_type": null,
+        "interaction_constraints": null,
+        "learning_rate": 0.05,
+        "max_bin": null,
+        "max_cat_threshold": null,
+        "max_cat_to_onehot": null,
+        "max_delta_step": null,
+        "max_depth": 1,
+        "max_leaves": null,
+        "min_child_weight": 1.0,
+        "missing": "nan",
+        "monotone_constraints": null,
+        "multi_strategy": null,
+        "n_estimators": 100,
+        "n_jobs": 2,
+        "num_parallel_tree": null,
+        "random_state": 498,
+        "reg_alpha": 0.0,
+        "reg_lambda": 10.0,
+        "sampling_method": null,
+        "scale_pos_weight": 1.0,
+        "subsample": 1.0,
+        "tree_method": "hist",
+        "validate_parameters": null,
+        "verbosity": null
+      },
+      "filename": "xgboost.json",
+      "sha256": "22267c05e0a99f2f16390a7153014c92fa9a7c26d54cef434f0808f8a38342cc"
+    }
+  },
+  "feature_names": [
+    "oyente=0",
+    "oyente=1",
+    "oyente=N/A",
+    "mythril=0",
+    "mythril=1",
+    "mythril=N/A",
+    "securify1=0",
+    "securify1=1",
+    "securify1=N/A",
+    "securify2=0",
+    "securify2=1",
+    "securify2=N/A",
+    "smartian=0",
+    "smartian=1",
+    "smartian=N/A",
+    "sailfish=0",
+    "sailfish=1",
+    "sailfish=N/A"
+  ],
+  "feature_encoding": "Six scanner states, each encoded with three fixed one-hot columns: 0, 1, N/A.",
+  "training_input_files": [
+    "data/processed/history.csv",
+    "data/processed/split_manifest.json"
+  ],
+  "history_sha256": "f0e3ea59b765c0a8078358ea07cd7b9bcb1d96c386c78f02bd5270d58a7dccc2",
+  "inner_split_sha256": "9312efe4be695f23a86822a217aaac931e54c8db3cc4ff81b55b53c84d711960",
+  "split_summary": {
+    "inner_train": {
+      "contracts": 11394,
+      "code_groups": 5583,
+      "positives": 36
+    },
+    "inner_validation": {
+      "contracts": 2563,
+      "code_groups": 1396,
+      "positives": 2
+    },
+    "final_refit_history": {
+      "contracts": 13957,
+      "code_groups": 6979,
+      "positives": 38
+    }
+  },
+  "refit": "After selection, refit each model on the complete original history; no outer labels used.",
+  "imbalance_handling": "No class weighting or oversampling; fixed ranking budget, no 0.5 threshold.",
+  "tie_rule": "Uniform over tied highest-score patterns, then uniform within selected pattern; scores never update.",
+  "versions": {
+    "sklearn": "1.9.1",
+    "xgboost": "3.2.0",
+    "numpy": "2.4.6"
+  },
+  "elapsed_seconds": 0.6024403750052443,
+  "code_checksums": {
+    "supervised.py": "2a2cbf322b42cb3d7539933e95a8395c924439bb1c7d8c92f1280f89413ec3a1",
+    "run_supervised.py": "3331c36e698a76f7babddc20018f11b3864888d8b7bc2919fa4d02f62826df8a",
+    "review_environment.py": "27dea6b53e45fca09d25fd25deec0444c5c9ee01d17144a7df3c6fb80a69af87",
+    "strategies.py": "055ecf5146264652ee59082368c32bb233123f8c69957dd86a325df0c3865bbb"
+  },
+  "limitations": [
+    "Only 2 inner-validation positives; tuning is fragile.",
+    "Probability outputs are used for ranking and are not demonstrated to be calibrated.",
+    "Identical six-scanner patterns still have identical scores; within-pattern ordering remains random.",
+    "The outer benchmark was previously inspected; this is not a new blind test."
+  ]
+}

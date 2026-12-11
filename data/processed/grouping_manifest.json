@@ -1,0 +1,45 @@
+{
+  "cache_key": {
+    "csv_sha256": "42c3b98ccd77f51dbb561ab7178425ea69e10abbfe10a8dad3133bbb018e0073",
+    "config": {
+      "shingle_size": 5,
+      "similarity_threshold": 0.9,
+      "num_perm": 128,
+      "bands": 16,
+      "minhash_seed": 498,
+      "evaluation_group_fraction": 0.3,
+      "split_seed": 42
+    },
+    "preparation_code_sha256": "69643cdbcc46629d010af15318c3d05631a92e23c44ba3c597af8abd83b8a507",
+    "source_inventory_stamp": "49b1cf85d1bc05696dbc462e7042ced536b189d634b901c80d10aef33d073978"
+  },
+  "dataset_commit": "e3e089c4d119ac4de1398345c525f06dc4f2ef96",
+  "source_input": "verified_pinned_archive",
+  "source_files": 21212,
+  "source_formats": {
+    "solidity_text": 21212
+  },
+  "source_encodings": {
+    "utf-8-sig": 21175,
+    "latin-1-byte-preserving-fallback": 37
+  },
+  "files_with_annotation_markers": 5,
+  "exact_normalized_groups": 19622,
+  "code_groups": 9970,
+  "near_pairs_checked": 5540528,
+  "near_edges": 1119491,
+  "largest_group": 1046,
+  "elapsed_seconds": 133.24,
+  "limitations": [
+    "Lexical similarity, not semantic equivalence or an independent vulnerability audit.",
+    "MinHash LSH can miss similar pairs. Only retrieved pairs receive full 64-bit-shingle Jaccard verification.",
+    "Groups are connected components; endpoints of a transitive chain may have similarity below the threshold.",
+    "Shared libraries may merge distinct projects; renamed or rewritten clones may remain separate.",
+    "Labels and annotation markers are excluded from grouping decisions. Annotation counts are audit-only.",
+    "Cache checks source names/sizes/mtime plus code/config and generated-file checksums; use force to rehash source content."
+  ],
+  "output_checksums": {
+    "source_groups.csv": "dbc0cd8973f1065f0ded0b543daac661040dcf560216213875d9410b63cb825d",
+    "grouping_edges.csv": "6a1566c5bf81345ed6e6c7cf5f46b659839b94abb5e56abb9d5dde740a5ffeb2"
+  }
+}
