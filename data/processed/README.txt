@@ -1,43 +1,58 @@
-IE498 数据准备结果
+IE498 data preparation outputs
 
-这些是由固定版本原始数据生成的派生文件，没有修改 raw 数据。
+These files are derived from the pinned raw data by prepare_data.py. The raw data is not modified.
 
-日常最重要的文件：
-1. history.csv：13,957 份历史合约，含 38 个作者正例；允许用于策略初始化。
-2. evaluation_features.csv：7,255 份评估合约的可观察特征；不含标签。
-3. evaluation_labels.csv：对应的 8 个正例和 7,247 个负例，仅供审查模拟器按选择揭示。
-4. split_summary.csv：完整统计表。
+Main files:
+1. history.csv             : 13,957 history contracts with 38 author positives; may be used to initialize strategies.
+2. evaluation_features.csv : observable features of the 7,255 evaluation contracts; no labels.
+3. evaluation_labels.csv   : the matching labels (8 positives, 7,247 negatives); only the review
+                             simulator reads them, revealing one label per selected contract.
+4. split_summary.csv       : full summary table.
 
-追溯与审计：
-source_groups.csv：21,212 份合约的代码组与源码审计字段。人工标记数量等字段禁止用作预测特征。
-grouping_edges.csv：精确匹配及近似匹配证据（较大，一般不需要手动打开）。
-grouping_manifest.json：分组规则、原始版本、哈希、编码和局限。
-split_assignments.csv：地址、代码组、分区对应。
-split_manifest.json：固定种子、分区统计、输出校验值与说明。
-grouping_spotcheck.json：少量源码对的相似性重新核算与差异示例，非全面语义验证。
+Traceability and audit:
+source_groups.csv      : code group and source-audit fields for all 21,212 contracts. Fields such as
+                         the annotation-marker count must never be used as prediction features.
+grouping_edges.csv     : evidence for exact and near matches (125 MB). Not stored in the Git
+                         repository; regenerate it with prepare_data.py.
+grouping_manifest.json : grouping rules, raw version, hashes, encodings and limitations.
+split_assignments.csv  : address -> code group -> split.
+split_manifest.json    : fixed seed, split statistics, output checksums and notes.
+grouping_spotcheck.json: similarity recomputed for a few source pairs, with example differences;
+                         not a full semantic check (local only, not in Git).
 
-本次规则：
-- 去除注释与空白，保留代码 token、字符串和常量。
-- 5-token 片段；128 个 MinHash 值、16 个桶带；候选对真实片段 Jaccard >= 0.90 时连边。
-- 用连通分量作代码组，不使用漏洞标签决定分组。
-- 固定种子 42，按代码组约 70% / 30% 分历史集和评估集；行数比例不必为 70% / 30%。
-- 不按标签挑种子；不拆开正负混合标签组。
+Rules used:
+- Strip comments and whitespace; keep code tokens, strings and constants.
+- 5-token shingles; 128 MinHash values in 16 bands; connect a candidate pair when the true
+  shingle Jaccard similarity is >= 0.90.
+- Code groups are connected components. Vulnerability labels play no part in grouping.
+- Fixed seed 42; about 70% / 30% of code groups go to history / evaluation. Row counts need
+  not follow 70% / 30%.
+- The seed was not chosen by looking at labels; groups with mixed labels are never split.
 
-实际结果：
-- 忽略注释/空白后的精确代码组：19,622。
-- 加入近似匹配后的代码组：9,970，最大组含 1,046 份合约。
-- 46 个作者正例分布在 23 个代码组中；其中历史集 16 个正例组，评估集 7 个正例组。
-- 有 3 个代码组含正负混合标签；保留原标签。
-- 评估集有 12 种历史未见的告警模式，对应 17 份合约。
-- 37 个源码文件不是严格 UTF-8，使用可逆单字节映射，未丢弃字符。
+Results:
+- Exact code groups after ignoring comments/whitespace: 19,622.
+- Code groups after adding near matches: 9,970; the largest has 1,046 contracts.
+- The 46 author positives fall in 23 code groups: 16 positive groups in history, 7 in evaluation.
+- 3 code groups contain both positive and negative labels; the original labels are kept.
+- The evaluation set has 12 scanner patterns unseen in history, covering 17 contracts.
+- 37 source files are not strict UTF-8; they are decoded with a reversible byte mapping and
+  no characters are dropped.
 
-局限：
-MinHash 可能遗漏近似对，共同库和传递连接也可能形成较宽的组。因此这是可复现的近似代码分组，不是完整语义家族识别。分组不跨分区的检查不能证明所有潜在泄露都已消除。
-评估集仅 8 个正例，单次结果会不稳定。此处只是一个固定的数据准备划分，正式比较仍需多个按组划分和随机重复，并报告波动。
-这里没有训练或运行四种审查策略。
+Limitations:
+MinHash can miss near-duplicate pairs, and shared libraries or transitive links can create wide
+groups. This is a reproducible approximate code grouping, not a full identification of semantic
+families. The check that no group crosses splits does not prove that every possible leak is gone.
+In particular, 3 of the 8 evaluation positives have a history positive with shingle Jaccard
+0.79-0.84, just under the 0.90 threshold, so they sit in different groups.
+The evaluation set has only 8 positives, so single runs are unstable. This is one fixed split;
+a proper comparison needs several group splits and repeated runs, with variation reported.
+This folder contains no strategy results.
 
-复现：
+Reproduce:
 conda activate ie498
 python prepare_data.py
 
-程序默认复用已验证的分组缓存。用 --force 重建；如果原源码文件被 iCloud 卸载，可用 --source-archive 指定固定版本完整压缩包。校验值写在程序和 provenance 中，不可换成任意版本。当前临时压缩包只用于加速本次读取，不是永久依赖；缓存输出和本地原始数据仍保留。
+By default the program reuses the verified grouping cache. Use --force to rebuild. If the
+extracted source files are unavailable, pass --source-archive with the pinned full archive; its
+SHA-256 is checked against the value recorded in the program and in data/provenance/, so no other
+version is accepted.

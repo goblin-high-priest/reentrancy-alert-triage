@@ -1,13 +1,13 @@
 {
-  "protocol_sha256": "66a110a863181ff259c896459d72ea3a127ff2a714d67d0ad95c829c6ce21dc4",
+  "protocol_sha256": "b1544fd5992189fa79e9eb99c2e9c92aadba1d280eb9a8bad896d0709ce68b6f",
   "episodes": 2100,
   "review_steps": 122500,
   "seed42_full_trace_matches_pilot": true,
   "all_budgets_and_no_duplicate_addresses_verified": true,
   "family_elapsed_seconds": {
-    "baseline": 34.11833445800585,
-    "supervised": 22.364921583008254,
-    "dqn": 34.666053416993236
+    "baseline": 92.060689477,
+    "supervised": 69.40250808700002,
+    "dqn": 122.984395869
   },
   "output_checksums": {
     "all_runs.csv": "cccfb4979ddcece340f45181b2dde7aabd8269b465e8c3b771525ac9bb15c1e0",

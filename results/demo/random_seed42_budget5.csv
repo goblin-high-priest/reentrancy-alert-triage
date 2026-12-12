@@ -1,6 +1,0 @@
-step,address,pattern,label,cumulative_findings,remaining_budget,remaining_candidates,done
-1,0xba45e9994643704ac0055aa983fd0ed3b107396d,0|1|0|N/A|0|0,0,0,4,7254,False
-2,0x1d95a10ee67595aee46f82983c567b92f5e6534a,0|0|1|N/A|0|N/A,0,0,3,7253,False
-3,0x064af935c8c26f124adafbdad6f6f1747f564617,0|1|0|N/A|0|0,0,0,2,7252,False
-4,0xd70024cfb0ff98b971d5bc43ed1d68b3ff905759,N/A|0|N/A|0|0|1,0,0,1,7251,False
-5,0x4d319eb9b6666d4a5aea3146968dde38f42f65af,N/A|0|N/A|1|N/A|0,0,0,0,7250,True

@@ -1,62 +1,78 @@
-IE498 项目数据集
+IE498 project dataset
 
-来源：https://github.com/InPlusLab/ReentrancyStudy-Data
-论文：Turn the Rudder: A Beacon of Reentrancy Detection for Smart Contracts on Ethereum（ICSE 2023）
-固定版本：e3e089c4d119ac4de1398345c525f06dc4f2ef96
+Source: https://github.com/InPlusLab/ReentrancyStudy-Data
+Paper: "Turn the Rudder: A Beacon of Reentrancy Detection for Smart Contracts on Ethereum" (ICSE 2023)
+Pinned commit: e3e089c4d119ac4de1398345c525f06dc4f2ef96
+How to download: see "Step 0: Get the dataset" in the top-level README.md.
 
-一、最先使用的文件
+
+1. Files to start with
 
 raw/ReentrancyStudy-Data/reentrancy_information.csv
-主数据表，包含 address、true_positive，以及六个扫描工具的输出。
-扫描工具：oyente、mythril、securify1、securify2、smartian、sailfish。
-扫描输出中 1 表示告警，0 表示未告警，N/A 表示缺失分析结果。
-保留原始字符串，不要把 N/A 自动替换成 0。
+  Main table: address, true_positive and the outputs of six scanners
+  (oyente, mythril, securify1, securify2, smartian, sailfish).
+  In the scanner columns, 1 = alert, 0 = no alert, N/A = analysis result missing.
+  Keep the raw strings; never convert N/A to 0.
 
 raw/ReentrancyStudy-Data/hash_to_address.json
-作者提供的去重哈希与合约地址映射，用于进一步核查重复关系。
+  The authors' deduplication hash -> contract address map, for checking duplicate relations.
 
 raw/ReentrancyStudy-Data/contract_information_etherscan.csv
-作者收集的 Etherscan 合约元信息。
+  Etherscan contract metadata collected by the authors.
 
 raw/ReentrancyStudy-Data/deduplicated_smart_contracts/
-已从完整仓库中整理出主表内“至少一个工具告警”的 21,212 份候选合约对应源码。
-该目录是本项目需要的子集，不是上游整个源码目录。
-后续可以使用这些源码检查重复和相似合约，具体分组规则尚未实施。
+  Source code for the 21,212 candidates in the main table flagged by at least one scanner.
+  This is the subset the project needs, not the whole upstream source folder.
+  data/processed/ groups these sources by code similarity (see processed/README.txt).
 
 raw/ReentrancyStudy-Data/reentrant_contracts/
-上游提供的带标签重入合约目录，按原样保留。
-该目录与 CSV 正标签是否一一对应，需要后续数据审计，不能预先假定。
+  The upstream folder of labeled reentrant contracts, kept as is.
+  Its 46 file-name addresses match the 46 positive addresses in the CSV exactly.
 
 raw/ReentrancyStudy-Data/paper/
-上游论文文件。
+  The upstream paper.
 
 raw/ReentrancyStudy-Data/materials_to_reentrancy.pdf
-上游补充材料。
+  Upstream supplementary material.
 
-README.md、LICENSE、load_reentrancy_information.py
-上游说明、许可证和读取示例，均按原样保留。没有执行上游脚本。
+README.md, LICENSE, load_reentrancy_information.py
+  Upstream documentation, license (Apache-2.0) and loader example, kept as is.
+  The upstream script was not run.
 
-二、完整原始快照
+
+2. Full raw snapshot
 
 downloads/ReentrancyStudy-Data-e3e089c4d119.tar.gz
-这是固定版本的完整仓库压缩包。
-其余未告警合约源码及 tools_output 原始工具输出仍在压缩包里，需要时再解压。
-无需重新运行六个扫描器，即可使用主表开展原定的审查顺序模拟。
+  The complete repository archive at the pinned commit.
+  Sources of unflagged contracts and the raw tools_output files remain inside the archive;
+  extract them only if needed. The review-order simulation uses the main table and does
+  not require rerunning the six scanners.
 
-三、版本与校验记录
 
-provenance/download_manifest.json：下载时间、固定版本、压缩包校验值和数据计数。
-provenance/file_checksums.json：每个已提取文件的大小与 SHA-256 校验值。
-provenance/github_commit.json：GitHub 提交元信息。
-provenance/github_root_tree.json：上游根目录文件清单及 Git 对象校验值。
+3. Version and checksum records
 
-四、解释边界
+provenance/download_manifest.json : download time, pinned commit, archive checksum and data counts.
+provenance/file_checksums.json    : size and SHA-256 of every extracted file.
+provenance/github_commit.json     : GitHub commit metadata (local only, not in Git).
+provenance/github_root_tree.json  : upstream root file list with Git object hashes (local only, not in Git).
+provenance/label_version_audit.json : history of label revisions in the CSV.
+provenance/prepare_download.py    : extracts the project subset from the archive.
 
-主表包含 139,424 行，其中 21,212 份合约至少收到一个工具告警。
-告警子集中 true_positive=1 的数量为 46，true_positive=0 的数量为 21,166。
-标签历史已核查：初始 CSV 为 34 个正例（匹配仓库论文），2023-06-05 修订 7 个负标签为正，2024-10-28 再修订 5 个，成为当前 46 个；地址和扫描器输出未变。作者网站另版论文的 31 个正例与 34 版之间的关系仍待核查。详见 provenance/label_version_audit.json 和上一级 PAPER_READING_NOTES.md。
-模拟审查中的成功应定义为发现作者提供的正标签，不代表本项目独立验证了可利用性。
-当前已完成源码分组和一个固定历史/评估划分，见 processed/README.txt；尚未运行策略实验。下载时的原始计数与版本记录保持不变。
 
-五、后续论文核查补充（2026-12-02）
-候选源码中存在人工添加的 // <yes> Reentrancy 注释，不能用作预测特征，代码分组时也要防止标注干扰。地址对应检查已确认 CSV 46 正例与正例源码文件名集合一致，21,212 份候选源码覆盖完整。
+4. How to interpret the data
+
+The main table has 139,424 rows; 21,212 contracts received at least one scanner alert.
+In the flagged subset, true_positive = 1 for 46 contracts and 0 for 21,166.
+
+Label history (verified): the first CSV had 34 positives, matching the paper in the
+repository. On 2023-06-05 seven negative labels were changed to positive, and on 2024-10-28
+five more, giving the current 46. Addresses and scanner outputs did not change. How the
+31-positive version of the paper on the authors' website relates to the 34-positive version
+is still unresolved. See provenance/label_version_audit.json and ../PAPER_READING_NOTES.md.
+
+In the review simulation, a success means finding an author-provided positive label.
+It does not mean this project verified that the contract is exploitable.
+
+Five candidate source files contain manually added "// <yes> Reentrancy" comments.
+These must never be used as prediction features; code grouping strips comments so the
+annotations cannot affect it.

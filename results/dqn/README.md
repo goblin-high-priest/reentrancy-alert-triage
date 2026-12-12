@@ -1,6 +1,6 @@
-# DQN 初步实现
+# DQN pilot
 
-入口：analysis.ipynb 第 10 节。核心 dqn.py；训练与评估入口 run_dqn.py。
+Entry point: section 10 of `analysis.ipynb`. Core code in `dqn.py`; training and evaluation entry point `run_dqn.py`.
 
 ```bash
 conda activate ie498
@@ -8,28 +8,34 @@ python run_dqn.py train --episodes 200
 python run_dqn.py evaluate
 ```
 
-使用 CPU、PyTorch 2.15.0。动作是报警模式，组内均匀选合约；奖励为选中后揭示的作者标签。665 个预定义可能模式通过共享网络编码，总计 3,905 个参数。状态包括可观察统计与剩余预算；无地址、源码或未审查标签作为网络输入。已空模式在选动作及目标 Q 计算时屏蔽。
+CPU only, PyTorch 2.15.0. An action is a scanner pattern; a contract is then chosen uniformly within it. The reward is the author label revealed after selection. All 665 possible flagged patterns are encoded by a shared network with 3,905 parameters in total. The state contains observable statistics and the remaining budget; addresses, source code and unreviewed labels are never network inputs. Exhausted patterns are masked both when choosing actions and when computing target Q values.
 
-原历史集内部按代码组固定 seed=498 分出 11,394 份训练（36 正例）、2,563 份验证（2 正例）。每个训练回合再对训练代码组做 50/50 支持/查询划分，查询标签不计入当回合初始统计。不同回合重复使用训练合约，不增加独立样本。
+Inside the original history set, a fixed group split (seed 498) gives 11,394 training contracts (36 positives) and 2,563 validation contracts (2 positives). Each training episode further splits the training groups 50/50 into support and query sets; query labels are not counted in that episode's initial statistics. Episodes reuse the same training contracts, so they add no independent samples.
 
-DQN 有经验回放、目标网络、Huber 损失、Adam、epsilon-greedy、梯度裁剪；gamma=1。固定训练 200 回合，每 40 回合验证，按三个预算和三个验证种子的平均发现数选检查点，并列取早者。训练阶段不读取外层评估文件。
+The DQN uses experience replay, a target network, Huber loss, Adam, epsilon-greedy exploration and gradient clipping, with gamma = 1. Training runs for a fixed 200 episodes with validation every 40 episodes; the checkpoint is chosen by mean findings over three budgets and three validation seeds, and ties go to the earliest checkpoint. The training stage never reads the outer evaluation files.
 
-## 输出
+## Outputs
 
-- inner_split.csv：历史集内部的按组训练/验证分区。
-- selected_model.pt：仅网络参数；没有优化器和回放状态，不能直接恢复中断训练。
-- training_log.csv、validation_log.csv：逐回合训练和检查点验证。
-- training_metadata.json：训练配置、划分统计、模型选择规则、耗时和输入/代码/模型哈希。
-- evaluation_summary.csv、evaluation_trace.csv：预算分别为 25/50/100 的五策略实验。DQN 不能用 100 步轨迹前缀代替预算更小的独立运行。
-- evaluation_metadata.json：模型、输入和输出校验值，确保结果对应所选模型。
-- training_curve.png、five_strategy_comparison.png：由 Notebook 生成。
+- `inner_split.csv`: the group-wise train/validation split inside history.
+- `selected_model.pt`: network weights only; no optimizer or replay state, so interrupted training cannot be resumed.
+- `training_log.csv`, `validation_log.csv`: per-episode training and checkpoint validation.
+- `training_metadata.json`: training config, split statistics, model-selection rule, run time, and input/code/model hashes.
+- `evaluation_summary.csv`, `evaluation_trace.csv`: five-strategy runs at budgets 25, 50 and 100, each run separately. For DQN, a prefix of the 100-step trace cannot replace an independent run with a smaller budget.
+- `evaluation_metadata.json`: model, input and output checksums, so results can be matched to the selected model.
+- `training_curve.png`, `five_strategy_comparison.png`: made by the notebook.
 
-评估阶段模型权重冻结，只更新已揭示的统计；所有策略都可用完整原历史集的标签统计。原评估池已被基础策略研究查看过，属于项目基准，不是新的盲测。验证仅 2 个正例且未做重复训练种子，不应据本轮成绩认定收敛或优越。
+During evaluation the weights are frozen; only the revealed statistics are updated. All strategies may use label statistics from the full original history set. The evaluation pool had already been examined in the baseline work, so it is a project benchmark, not a fresh blind test. Validation has only 2 positives and training seeds were not repeated, so this run does not show convergence or superiority.
 
-训练和评估分别覆盖同名文件；重新训练必须重新评估，防止旧成绩与新模型混用。
+Training and evaluation each overwrite files with the same name. After retraining, rerun evaluation so old scores are never mixed with a new model.
 
-参考：https://docs.pytorch.org/tutorials/intermediate/reinforcement_q_learning.html
+Reference: https://docs.pytorch.org/tutorials/intermediate/reinforcement_q_learning.html
 
-## 本次实际运行
+## This run
 
-200 回合共 11,550 步、2,824 次梯度更新，CPU 耗时约 59 秒。验证选择第 40 回合模型，验证平均发现数 1.0；并列按预设规则取最早。DQN 在独立 25/50/100 预算实验中发现 5/5/6 个作者正例。训练看到 1,717 次正奖励是重复回合中的转移数，不是 1,717 个独立正例。
+200 episodes, 11,550 steps and 2,824 gradient updates, about 59 seconds on CPU. Validation selected the episode-40 model with a mean of 1.0 validation findings; under the preset rule, ties go to the earliest checkpoint. In the independent 25/50/100-budget runs, DQN found 5/5/6 author positives. The 1,717 positive rewards seen in training are transitions across repeated episodes, not 1,717 independent positives.
+
+Every checkpoint scored exactly 1.0 at every budget and seed, so validation did not distinguish between them. Of the 2 validation positives, one is the only contract in a pattern whose inner-training contracts are 2/2 positive (any non-random policy picks it first), and the other sits in a pattern with 0/39 training positives.
+
+## Code version
+
+The code checksums in `training_metadata.json` refer to the code before the 2026-12-11 restyle (Git commit `8582504`). The restyle changed formatting only; the syntax tree of every file is unchanged, so the saved model and results still correspond to the current code.

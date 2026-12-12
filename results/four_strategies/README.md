@@ -1,16 +1,16 @@
-# 四策略初步对比
+# Four-strategy pilot comparison
 
-在 ie498 环境和项目目录运行 `python run_baselines.py --include-thompson`，或从头运行 analysis.ipynb 第 9 节（依赖前面初始化）。同名结果文件会覆盖。
+Run `python run_baselines.py --include-thompson` from the project root in the `ie498` environment, or run section 9 of `analysis.ipynb` (it depends on the earlier cells). Result files with the same name are overwritten.
 
-默认种子 42、Beta(1,1)，使用已固定的按代码组划分。25/50 次指标为预算无关策略 100 步轨迹的前缀。
+Defaults: seed 42, Beta(1,1), the fixed code-group split. The 25- and 50-review metrics are prefixes of the 100-step trace of these budget-independent strategies.
 
-- trace.csv：四种策略各 100 步，记录选中后的标签、累计发现数和选择诊断。
-- summary.csv：25/50/100 次汇总。
-- metadata.json：版本、划分、先验、种子和输入/输出/代码校验值。
-- curve.png：Notebook 生成的单次曲线，没有置信区间。
+- `trace.csv`: 100 steps per strategy, with revealed labels, cumulative findings and selection diagnostics.
+- `summary.csv`: totals at 25/50/100 reviews.
+- `metadata.json`: versions, split, prior, seed, and input/output/code checksums.
+- `curve.png`: single-run curve made by the notebook; no confidence interval.
 
-Thompson 每轮对各可选模式抽一个 Beta 样本，取最大者，再均匀抽组内合约。正例更新 alpha，负例更新 beta。sampled_score 是本轮实际样本，score_before/after 是均值。后验参数保存在 posterior_alpha_before/beta_before。
+At each step Thompson sampling draws one Beta sample for every available pattern, picks the largest, then picks a contract uniformly within that pattern. A positive updates alpha and a negative updates beta. `sampled_score` is the actual draw for that step; `score_before`/`score_after` are posterior means. Posterior parameters are stored in `posterior_alpha_before`/`posterior_beta_before`.
 
-selected_outside_current_mean_top 表示选组偏离当前均值最高集合，不表示探索有效；TS 的 selected_outside_initial_top 同时受抽样和反馈影响。feedback_changed_top_set 仅指均值排序变化。
+`selected_outside_current_mean_top` means the chosen pattern was not in the current top set by posterior mean; it does not mean exploration helped. For Thompson sampling, `selected_outside_initial_top` reflects both sampling and feedback. `feedback_changed_top_set` refers only to changes in the mean-based ranking.
 
-25/50/100 次发现数：random 0/0/0，static 3/6/6，greedy 4/5/5，thompson 3/5/6。这里只是单次初步实验，发现指作者正标签，不是我们独立验证的可利用漏洞。重复划分、种子和先验敏感性尚未完成。
+Findings at 25/50/100 reviews: random 0/0/0, static 3/6/6, greedy 4/5/5, thompson 3/5/6. This is a single pilot run. A finding is an author positive label, not an exploit we verified. Repeated splits, seeds and prior sensitivity were not part of this run.

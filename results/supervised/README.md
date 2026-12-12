@@ -1,35 +1,41 @@
-# L2 逻辑回归、XGBoost 与七策略初步对比
+# L2 logistic regression, XGBoost and the seven-strategy pilot
 
-在 ie498 环境的项目目录运行：
+Run from the project root in the `ie498` environment:
 
 ```bash
 python run_supervised.py train
 python run_supervised.py evaluate
 ```
 
-**Mac 兼容性：XGBoost 与 PyTorch 不要在同一进程中训练或推理。** 当前安装的两个库链接不同 OpenMP 运行库，混合使用曾导致崩溃。这里采用独立脚本进程；在加载 torch 的进程中尝试加载 XGBoost 会先收到清楚的错误提示。Notebook 第 11 节只读取文件。
+**Mac compatibility: do not train or run XGBoost and PyTorch in the same process.** The installed builds link different OpenMP runtimes, and mixing them has caused crashes. This project uses separate script processes; trying to load XGBoost in a process that has loaded torch raises a clear error first. Notebook section 11 only reads files.
 
-## 训练协议
+## Training protocol
 
-六个扫描器的 0/1/N/A 各做三列 one-hot，共 18 列，固定顺序保存在 metadata。模型没有地址或代码组特征。N/A 是单独状态，不作为 0 或数值大小处理。
+Each of the six scanners' 0/1/N/A outputs becomes three one-hot columns, 18 columns in total, in a fixed order stored in the metadata. The models have no address or code-group features. N/A is its own state, never treated as 0 or as a numeric value.
 
-内部按组分区与 DQN 一致：训练 11,394 份/36 正例，验证 2,563 份/2 正例。L2 LR 比较 C=.01/.1/1/10；XGB 固定 100 树、学习率 .05、reg_lambda=10，只比较深度 1/2/3。以三个审查预算和三个预设种子的验证平均发现数选参数，并列取列表首项。所有候选都打平，因此选择 C=.01、深度 1。不能据此认为充分验证了最优参数。
+The inner group split matches the DQN: 11,394 training contracts (36 positives) and 2,563 validation contracts (2 positives). L2 LR compares C = .01/.1/1/10. XGBoost fixes 100 trees, learning rate .05 and reg_lambda = 10, and compares only depth 1/2/3. Parameters are chosen by mean validation findings over three review budgets and three preset seeds; ties go to the first entry in the list. All candidates tied, so C = .01 and depth 1 were selected. This does not show that the optimal parameters were found.
 
-选定后在完整原历史集 13,957 份/38 正例上重训并冻结，训练阶段不读取外层评估数据。不做类别权重或过采样，不用 0.5 阈值筛选。预测概率输出作为固定排序分数，尚未验证概率校准。同分模式先均匀选组，再均匀选组内合约。
+Every candidate scored exactly 1.0 because of how the 2 validation positives fall: one is the only contract in a pattern whose inner-training contracts are 2/2 positive, and the other is in a pattern with 0/39 training positives.
 
-## 文件
+After selection, each model is refit on the full original history set (13,957 contracts, 38 positives) and frozen; training never reads the outer evaluation data. There is no class weighting, oversampling or 0.5 threshold. Predicted probabilities are used as fixed ranking scores; their calibration has not been checked. Among tied patterns, a pattern is chosen uniformly, then a contract uniformly within it.
 
-- inner_split.csv：历史内部按组分区。
-- logistic_l2.joblib、xgboost.json：最终全历史重训模型。
-- training_metadata.json：特征顺序、参数表、选定参数、版本和模型/数据/代码哈希。
-- validation_summary.csv、validation_details.csv：内部验证结果。
-- feature_effects.csv：LR 系数与 XGB 特征重要性；不是因果效应。
-- seven_strategy_trace.csv、seven_strategy_summary.csv：七策略实际记录与汇总。
-- evaluation_metadata.json：原五策略数据/模型/结果校验、两种新模型校验、合并结果校验。
-- seven_strategy_comparison.png：Notebook 生成的七策略图。
+## Files
 
-为了避免混合原生库，评估脚本运行两种监督模型，并校验复用 results/dqn/ 中旧五策略的实际轨迹。只有历史/评估输入、DQN 模型、种子、预算和输出校验全部一致才合并；不是新生成或修改旧策略成绩。
+- `inner_split.csv`: group-wise split inside history.
+- `logistic_l2.joblib`, `xgboost.json`: final models refit on all history.
+- `training_metadata.json`: feature order, parameter grids, selected parameters, versions, and model/data/code hashes.
+- `validation_summary.csv`, `validation_details.csv`: inner validation results.
+- `feature_effects.csv`: LR coefficients and XGBoost feature importances; these are not causal effects.
+- `seven_strategy_trace.csv`, `seven_strategy_summary.csv`: actual records and totals for all seven strategies.
+- `evaluation_metadata.json`: checksums of the reused five-strategy data/models/results, of the two new models, and of the merged results.
+- `seven_strategy_comparison.png`: seven-strategy figure made by the notebook.
 
-本次 25/50/100 次发现数：random 0/0/0，static 3/6/6，greedy 4/5/5，thompson 3/5/6，dqn 5/5/6，logistic_l2 4/4/6，xgboost 4/4/5。仅单次已查看过的外层基准，不能据此判断总体优劣。深度 1 的 XGB 是加性树桩模型，不应宣称展示了高阶交互收益。
+To avoid mixing native libraries, the evaluation script runs only the two supervised models and reuses the verified five-strategy traces in `results/dqn/`. It merges them only if the history/evaluation inputs, DQN model, seed, budgets and output checksums all match; it does not regenerate or modify the earlier strategies' scores.
 
-训练覆盖同名模型，之后必须重新评估；不可信的外部 joblib 文件不要替换本地已校验模型。
+Findings at 25/50/100 reviews in this run: random 0/0/0, static 3/6/6, greedy 4/5/5, thompson 3/5/6, dqn 5/5/6, logistic_l2 4/4/6, xgboost 4/4/5. This is a single run on an outer benchmark that had already been examined, so it cannot decide overall superiority. Depth-1 XGBoost is an additive stump model; it does not demonstrate gains from higher-order interactions.
+
+Training overwrites the model files, after which evaluation must be rerun. Do not replace the locally verified models with untrusted joblib files from elsewhere.
+
+## Code version
+
+The code checksums in `training_metadata.json` refer to the code before the 2026-12-11 restyle (Git commit `8582504`). The restyle changed formatting only; the syntax tree of every file is unchanged, so the saved model and results still correspond to the current code.

@@ -17,3 +17,15 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# Optional files kept locally only
+results/baselines/
+results/demo/
+*_console.log
+data/provenance/github_commit.json
+data/provenance/github_root_tree.json
+data/processed/grouping_spotcheck.json
+tools/
+
+# Internal handoff notes (synced to the claude.ai project instead)
+PROJECT_BRIEF.md
