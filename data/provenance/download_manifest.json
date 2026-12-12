@@ -53,7 +53,7 @@
   ],
   "scope": "Full repository retained in archive. Extracted all root files, paper and labeled reentrant contracts, plus source files for all flagged candidates. Other source files and raw scanner outputs remain in archive.",
   "caveats": [
-    "The CSV at this commit has 46 positive labels in the flagged subset. The paper PDF in this repository reports 34 and the version on the authors' website reports 31; the CSV history shows labels revised 34 -> 41 -> 46 (see PAPER_READING_NOTES.md). Do not conflate these counts.",
+    "The CSV at this commit has 46 positive labels in the flagged subset. The paper PDF in this repository reports 34 and the version on the authors' website reports 31; the CSV history shows labels revised 34 -> 41 -> 46 (see label_version_audit.json). Do not conflate these counts.",
     "A positive label is an author-provided annotation, not independent exploit verification by this project.",
     "N/A scanner output is missing analysis and must not be treated as a zero.",
     "This manifest covers download and extraction only; splits and experiments are recorded under data/processed/ and results/."

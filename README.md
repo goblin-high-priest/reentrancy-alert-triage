@@ -97,7 +97,6 @@ the report discusses both.
 | `data/provenance/` | Pinned dataset version, checksums, extraction script and label-version audit |
 | `results/` | Trained models, step-by-step traces and summaries; each folder has its own README |
 | `report/` | Report PDF and LaTeX source, prior-sensitivity analysis and figure script |
-| `PAPER_READING_NOTES.md` | Notes on the dataset paper and its label history |
 
 ## Setup
 
@@ -176,7 +175,7 @@ Notes:
 - At this commit the CSV has 46 positive labels among flagged contracts. The paper PDF in
   the upstream repository reports 34, and the version on the authors' website reports 31.
   The CSV history shows the authors revised labels 34 -> 41 -> 46 after publication;
-  see `PAPER_READING_NOTES.md`.
+  see `data/provenance/label_version_audit.json`.
 
 ## Steps 1-6: Reproduce the experiments
 
@@ -233,7 +232,7 @@ The results figure above is drawn in `analysis.ipynb`, section 12.
 
 ```bash
 python report/prior_sensitivity.py   # 1,200 runs under four priors -> report/prior_sensitivity_runs.csv
-python report/figures.py             # supplementary figures -> report/fig/
+python report/figures.py             # supplementary figures -> report/fig/ (not in Git)
 cd report && pdflatex report.tex     # needs a LaTeX installation
 ```
 

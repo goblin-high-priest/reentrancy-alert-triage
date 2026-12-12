@@ -21,7 +21,6 @@ The three workers can run as separate processes in parallel; run `summarize` aft
 - `summary.csv`: mean, sample standard deviation, median, range and empirical seed percentiles.
 - `paired_vs_static.csv`: mean difference and wins/ties/losses against static at the same budget and seed ID.
 - `finding_distribution.csv`: number of runs that found 0-8 positives, per method and budget.
-- `trajectory_variation.csv`: shows that each strategy/budget has 100 distinct address orders, so identical results are not just the same run repeated.
 - `analysis_metadata.json`: integrity checks, the seed-42 regression check and output checksums.
 - `selection_variability.png`: made in notebook section 12. Points are means; lines span the empirical 5th-95th seed percentiles. They are not confidence intervals for generalization.
 

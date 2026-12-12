@@ -26,6 +26,10 @@ data/provenance/github_commit.json
 data/provenance/github_root_tree.json
 data/processed/grouping_spotcheck.json
 tools/
+PAPER_READING_NOTES.md
+data/DATA_README.txt
+results/repeated100/trajectory_variation.csv
+report/fig/
 
 # Internal handoff notes (synced to the claude.ai project instead)
 PROJECT_BRIEF.md

@@ -150,8 +150,8 @@ manifest = {
         (
             "The CSV at this commit has 46 positive labels in the flagged subset. The paper PDF in"
             " this repository reports 34 and the version on the authors' website reports 31; the"
-            " CSV history shows labels revised 34 -> 41 -> 46 (see PAPER_READING_NOTES.md). Do not"
-            " conflate these counts."
+            " CSV history shows labels revised 34 -> 41 -> 46 (see label_version_audit.json). Do"
+            " not conflate these counts."
         ),
         (
             "A positive label is an author-provided annotation, not independent exploit"
