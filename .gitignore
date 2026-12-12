@@ -41,3 +41,8 @@ report/*.toc
 report/*.lof
 report/*.lot
 report/*.out
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+# Raw pdflatex output; the submitted PDF has its own name and is tracked
+report/report.pdf
