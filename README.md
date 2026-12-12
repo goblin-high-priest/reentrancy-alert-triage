@@ -9,7 +9,7 @@ XGBoost.
 A "finding" means a contract labeled reentrant by the dataset authors. It is not an
 exploit that this project verified independently.
 
-IE498 course project, UIUC, Fall 2026. Two-page report:
+IE498 course project, UIUC, Fall 2026. Report:
 [`report/IE498MM_Fall2026_Liangqi Chen_project.pdf`](report/IE498MM_Fall2026_Liangqi%20Chen_project.pdf).
 
 - [Results](#results)
@@ -230,7 +230,7 @@ The results figure above is drawn in `analysis.ipynb`, section 12.
 
 ```bash
 python report/prior_sensitivity.py   # 1,200 runs under four priors -> report/prior_sensitivity_runs.csv
-python report/figures.py             # supplementary figures -> report/fig/ (not in Git)
+python report/figures.py             # report figures -> report/fig/
 cd report && pdflatex report.tex     # needs a LaTeX installation
 ```
 

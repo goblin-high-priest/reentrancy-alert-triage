@@ -64,6 +64,7 @@ plt.rcParams.update({
     "savefig.bbox": "tight",
     "pdf.fonttype": 42,
 })
+FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 repeated_dir = PROJECT_DIR / "results/repeated100"
 traces = pd.concat(

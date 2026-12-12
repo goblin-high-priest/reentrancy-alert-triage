@@ -9,85 +9,423 @@
 \usepackage{caption}
 \usepackage{microtype}
 \usepackage{titlesec}
+\usepackage[section]{placeins}
 \usepackage[hidelinks]{hyperref}
 
-\captionsetup{font=small, labelfont=bf, skip=3pt}
+\captionsetup{font=small, labelfont=bf, skip=4pt}
 \titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}
-\titlespacing*{\section}{0pt}{6pt}{2pt}
-\setlength{\parskip}{3pt}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+\setlength{\parskip}{4pt}
 \setlength{\parindent}{0pt}
 \pagestyle{plain}
+\setlength{\emergencystretch}{2em}
 \newcommand{\pat}[1]{\texttt{#1}}
 
 \begin{document}
 
-\begin{center}
-{\large\bfseries Prioritizing Smart Contract Security Alerts Under a Limited Review Budget\par}
-\vspace{3pt}
-Liangqi Chen \quad NetID: liangqi2 \quad IE 498 Final Project, Fall 2026\\
-Code and results: \url{https://github.com/goblin-high-priest/reentrancy-alert-triage}
-\end{center}
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{1.2in}
+{\LARGE\bfseries Prioritizing Smart Contract Security Alerts\\[4pt] Under a Limited Review Budget\par}
+\vspace{0.5in}
+{\large Liangqi Chen\par}
+\vspace{4pt}
+{\large NetID: liangqi2\par}
+\vspace{0.3in}
+IE 498 Final Project\\
+University of Illinois Urbana-Champaign, Fall 2026\\[4pt]
+December 2026
+\vspace{0.5in}
+
+\begin{minipage}{0.85\linewidth}
+\small
+\textbf{Abstract.} Static analyzers flag tens of thousands of Ethereum contracts as possibly reentrant, but only a small fraction are real problems and an analyst can review few of them. We model alert triage as a sequential decision problem and compare seven review strategies on the ReentrancyStudy dataset: random review, three Beta-Bernoulli models over scanner-output patterns (static ranking, greedy updating and Thompson sampling), a deep Q-network and two supervised rankers. On a code-group split with 7,255 evaluation contracts and 8 author-labeled positives, every non-random strategy finds 5--6 positives on average within 100 reviews, against 0.11 expected for random review. Feedback helps greedy only at the smallest budget, and the value of exploration depends on the prior. Three evaluation positives that are near-copies of history positives make up much of the learned policies' early findings, and no learned policy leads at every budget.
+\end{minipage}
+
+\vfill
+Code repository (see Appendix A): \url{https://github.com/goblin-high-priest/reentrancy-alert-triage}
+\end{titlepage}
+\setcounter{page}{1}
 
 \section{Introduction}
 
-Static analyzers flag far more Ethereum contracts as possibly reentrant than an analyst can check. In the ReentrancyStudy dataset~[1], 21,212 contracts are flagged by at least one of six scanners, but the authors label only 46 (0.22\%) as reentrant. We treat alert triage as a sequential decision problem: an analyst reviews one contract at a time, each review reveals its label, and the goal is to find as many positives as possible within $B$ reviews. A \emph{finding} means selecting an author-labeled positive, not a verified exploit.
+Reentrancy is one of the best-known smart contract vulnerabilities: an external call lets the callee re-enter the calling contract before its state is updated, for example withdrawing a balance again before it is set to zero. Many static analyzers try to detect it, but they disagree with each other and produce far more alerts than an analyst can check. In the ReentrancyStudy dataset~[1, 2], 21,212 contracts are flagged by at least one of six scanners, yet the dataset authors label only 46 of them (0.22\%) as reentrant after manual review.
+
+We study the analyst's problem directly: given the scanner outputs of every flagged contract and a budget of $B$ manual reviews, in what order should contracts be reviewed so that the budget finds as many positives as possible? Each review reveals one label, so the problem is sequential: the analyst can use what earlier reviews revealed when choosing the next contract. This makes it a natural setting for bandit methods such as Thompson sampling~[3] and for reinforcement learning~[4], and a useful test of whether these methods help over simple rankings.
+
+Throughout this report a \emph{finding} means reviewing a contract that the dataset authors labeled as reentrant. We do not verify that these contracts are exploitable, and no live contract is ever touched; all reviews are simulated on existing labels.
+
+The contributions are: (1) a label-hiding review simulator and a code-group split that keeps every detected group of identical or near-identical contracts in one partition; (2) a comparison of seven strategies over 100 selection seeds at three budgets; and (3) two post hoc analyses, a near-clone decomposition and a prior sensitivity check, that explain where the differences come from.
 
 \section{Research Question and Hypothesis}
 
-Within $B \in \{25, 50, 100\}$ reviews, which review order finds the most positives? (1) Does updating beliefs after each review beat a fixed ranking learned from history? (2) Is exploring patterns with uncertain positive rates worth the reviews? (3) Do learned policies beat simple Bayesian pattern models? \textbf{Hypothesis:} when the budget leaves room to use what exploration reveals, exploration increases the cumulative findings $F(B) = \sum_{t=1}^{B} y_{a_t}$, where $y_{a_t} \in \{0,1\}$ is the label of the contract reviewed at step $t$. Budgets, metric, prior and seeds were fixed in advance.
+\textbf{Main question.} Within $B \in \{25, 50, 100\}$ reviews, which review order finds the most author-labeled positives? We split it into three parts:
+\begin{itemize}\setlength{\itemsep}{1pt}
+\item \textbf{RQ1 (feedback):} does updating beliefs after each review beat a fixed ranking learned from history?
+\item \textbf{RQ2 (exploration):} is it worth spending reviews on patterns whose positive rate is uncertain?
+\item \textbf{RQ3 (learned policies):} do a deep Q-network and supervised rankers beat simple Bayesian pattern models?
+\end{itemize}
+
+\textbf{Hypothesis.} When the budget leaves room to use what exploration reveals, exploration increases the cumulative findings
+\[
+F(B) = \sum_{t=1}^{B} y_{a_t},
+\]
+where $y_{a_t} \in \{0, 1\}$ is the label of the contract reviewed at step $t$. A null or negative result was an acceptable outcome. The budgets, the metric, the Beta(1,1) prior and the 100 selection seeds were fixed before the main runs.
 
 \section{Data}
 
-ReentrancyStudy-Data~[2] (pinned commit \texttt{e3e089c}) holds 139,424 verified contracts with the outputs of six scanners (Oyente, Mythril, Securify~1 and~2, Smartian, Sailfish), each coded \pat{1} (alert), \pat{0} (no alert) or \pat{N/A} (failed or timed out). We use the 21,212 flagged contracts and the current 46 labels (the paper reports 34; 12 labels changed later). The six-value combination is a contract's \emph{scanner pattern}; there are 212. To limit leakage from reused templates, contracts are grouped by comment-free token hashing and MinHash near-duplicate detection (5-token shingles, Jaccard $\geq 0.90$), giving 9,970 code groups. A label-blind 30\% of groups (seed 42) forms the evaluation set: 7,255 contracts with 8 positives, against 13,957 history contracts with 38 positives. Twelve evaluation patterns never occur in history.
+\subsection{Source and labels}
 
-\section{Modeling Methodology}
+We use ReentrancyStudy-Data~[2] at the pinned commit \texttt{e3e089c} (Apache-2.0). Its main table holds 139,424 verified Ethereum contracts, each with the output of six scanners (Oyente, Mythril, Securify~1, Securify~2, Smartian and Sailfish) and an author label. Each scanner output is coded \pat{1} (alert), \pat{0} (no alert) or \pat{N/A} (analysis failed or timed out); \pat{N/A} is kept as its own value rather than treated as \pat{0}. We keep the 21,212 contracts flagged by at least one scanner; all of them have a 0/1 author label, and 46 are positive. The labels were revised over time: the first released table had 34 positives, matching the paper, and later updates raised this to 41 and then 46 without changing any address or scanner output. We use the current 46.
 
-A simulator holds the evaluation labels and reveals one per review; strategies see only addresses, scanner patterns, past reviews and the remaining budget. \textbf{Random} picks uniformly. Three \textbf{pattern models} give each pattern a Beta(1,1) prior on its positive rate, updated with history counts: \textbf{Static} ranks patterns by the history posterior mean and never updates; \textbf{Greedy} also updates after every review; \textbf{Thompson sampling} (TS)~[3] draws from each posterior and reviews the pattern with the largest draw. A \textbf{DQN}~[4] scores each of 665 possible patterns from posterior statistics, remaining size, budget fraction and a one-hot code (3,905 parameters). \textbf{L2 logistic regression} and \textbf{XGBoost}~[5] rank patterns from 18 one-hot scanner features and do not update. Learned models are tuned on an inner code-group split of history (11,394 / 2,563 contracts, 36 / 2 positives), so none sees evaluation labels; 40 automated tests check label isolation, budgets and reproducibility.
-
-\section{Evaluation and Analysis}
-
-Each strategy runs on the same evaluation pool with 100 pre-fixed selection seeds per budget (2,100 runs); random selection has expectation $8B/7{,}255$ (0.11 at $B = 100$). The seeds vary selection randomness only, on one fixed split with fixed models. All numbers were recomputed from saved traces and reproduced in a second environment. Two post hoc analyses describe the benchmark, not select a method: a \textbf{near-clone decomposition} (three evaluation positives have a history positive at Jaccard 0.79--0.84, just under the grouping threshold) and a \textbf{prior sensitivity} check under base-rate priors $\mathrm{Beta}(n_0 p_0, n_0(1-p_0))$, $p_0 = 38/13{,}957 = 0.27\%$, $n_0 \in \{2, 20\}$.
-
-\section{Results and Conclusions}
-
-\begin{table}[h]
+\begin{table}[htbp]
 \centering
-\caption{Mean (SD) positives found over 100 selection seeds on one split (8 exist). Post hoc, at $B = 100$: positives other than the 3 near-clones, counted in the same runs (no re-run), and a base-rate prior.}
-\label{tab:main}
+\caption{Scanner behavior on the 21,212 flagged contracts. Descriptive statistics over the whole pool (including evaluation labels); the strategies never see them.}
+\label{tab:scanners}
 \small
-\begin{tabular}{lccccc}
+\begin{tabular}{lrrrr}
 \toprule
-Strategy & $B=25$ & $B=50$ & $B=100$ & Other 5 & Base rate, $n_0{=}20$ \\
+Scanner & Alerts & Positives among alerts & Positive share & \pat{N/A} outputs \\
 \midrule
-Random            & 0.00 (0.00) & 0.01 (0.10) & 0.05 (0.22) & 0.03 & -- \\
-Static            & 3.26 (0.46) & \textbf{6.00} (0.00) & \textbf{6.00} (0.00) & \textbf{4.00} & 2.00 (0.00) \\
-Greedy            & 4.03 (0.67) & 5.34 (0.48) & 5.75 (0.44) & 3.75 & 2.00 (0.00) \\
-Thompson sampling & 3.07 (1.01) & 5.32 (0.57) & 5.83 (0.57) & 3.65 & \textbf{4.41} (0.93) \\
-DQN               & \textbf{5.00} (0.00) & 5.00 (0.00) & \textbf{6.00} (0.00) & 3.00 & -- \\
-L2 logistic reg.  & 4.00 (0.00) & 4.00 (0.00) & \textbf{6.00} (0.00) & 3.00 & -- \\
-XGBoost           & 4.00 (0.00) & 4.00 (0.00) & 5.07 (0.26) & 2.07 & -- \\
+Oyente     & 513    & 37 & 7.21\%  & 7,129 \\
+Mythril    & 15,500 & 35 & 0.23\%  & 2,459 \\
+Securify 1 & 2,387  & 22 & 0.92\%  & 5,669 \\
+Securify 2 & 2,492  & 3  & 0.12\%  & 16,764 \\
+Smartian   & 22     & 7  & 31.82\% & 2,915 \\
+Sailfish   & 2,289  & 26 & 1.14\%  & 5,792 \\
+\midrule
+Flagged by exactly one scanner & 19,469 & 7  & 0.04\% & \\
+Flagged by two or more         & 1,743  & 39 & 2.24\% & \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\textbf{Feedback (RQ1).} Greedy beats static at $B = 25$ (Table~\ref{tab:main}; 4.03 vs 3.26; 67 paired wins, 8 losses) by moving to untried rare patterns after a negative, but falls behind at 50 and 100 (66 and 25 paired losses, no wins): one or two negatives can bury a rare pattern even when a positive sits deeper in it. On this split and with the default prior, greedy updating beats static ranking only at $B = 25$.
+Table~\ref{tab:scanners} shows why the problem is hard and why scanner outputs still carry signal. Mythril produces most alerts but few of them are positive, Smartian is precise but rarely fires, and Securify~2 fails on most contracts. Agreement matters: a contract flagged by two or more tools is more than 50 times as likely to be positive than one flagged by a single tool.
 
-\textbf{Exploration (RQ2).} Under Beta(1,1), TS does not beat static on average at any budget. Static never explores in response to feedback, but Beta(1,1) gives patterns with little history high initial estimates (0.5 if unseen, 0.33 after one negative, against a 0.27\% base rate), so its fixed ranking reviews some rare patterns first. Under base-rate priors, static and greedy find exactly 2 positives at every budget, while TS finds 3.98 ($n_0 = 2$) and 4.41 ($n_0 = 20$) at $B = 100$. Its lead grows from 0.3--0.4 at $B = 25$ to 2.0--2.4 at $B = 100$, which supports the hypothesis only conditionally: on this split, exploration added findings when the prior did not already rank rare patterns first.
+\subsection{Scanner patterns}
 
-\textbf{Learned policies (RQ3).} The DQN finds 5 positives at $B = 25$ in every run (99 paired wins over static). But the learned methods find all three near-clone positives in every run; counting only the other five positives in the same runs (not a re-run, so near-clone feedback still shaped later choices), static, greedy and TS lead at $B = 100$. Model selection had no signal either: every DQN checkpoint and hyperparameter candidate scored exactly 1.0 validation finding, so the tie rule decided. We find no evidence that learned policies beat the pattern models beyond near-duplicates of history code.
+The six-value combination of scanner outputs is a contract's \emph{scanner pattern}; for example, \pat{1|1|1|N/A|0|1} means that Oyente, Mythril and Securify~1 raise an alert, Securify~2 fails, Smartian does not alert and Sailfish does. The flagged pool contains 212 distinct patterns, and most patterns are small. All non-random strategies select a scanner pattern first, then sample a contract uniformly within that pattern; random review samples directly from the remaining contracts.
 
-\textbf{Limitations.} One split with 8 evaluation positives, inspected during development; the seeds and SDs do not capture variation across data; labels are author judgments, not verified exploits; the suggested reentrancy demo was not built.
+\subsection{Leakage control and the split}
 
-\textbf{Conclusion.} On this split, ranking by scanner pattern turned 0.11 expected positives in 100 random reviews into 5--6 of 8, some from patterns rare in history. The value of exploration depended on the prior: TS added about 2 findings over static under base-rate priors but none under Beta(1,1). One split with 8 positives cannot single out a best method. Next steps: several pre-registered splits, a stricter grouping threshold and source-code features.
+Many contracts are copies or light edits of the same template, so a random split by address would put near-identical code on both sides. We therefore group contracts by source code before splitting. Comments and whitespace are removed and the remaining tokens hashed, which gives 19,622 exact groups; this also removes five manual \pat{// <yes> Reentrancy} annotations in the sources, so they can never act as features. Near-duplicates are then found with 5-token shingles, MinHash (128 permutations, 16 LSH bands) to propose candidate pairs, and an exact Jaccard similarity of at least 0.90 to accept them. Linked contracts form one code group: 9,970 groups, the largest with 1,046 contracts. Grouping never looks at labels.
 
-\vspace{2pt}
-{\footnotesize
-\textbf{References.}
-[1] Z.~Zheng et al. Turn the Rudder: A Beacon of Reentrancy Detection for Smart Contracts on Ethereum. ICSE, 2023.
-[2] InPlusLab. ReentrancyStudy-Data. \url{https://github.com/InPlusLab/ReentrancyStudy-Data}.
-[3] D.~Russo et al. A Tutorial on Thompson Sampling. Found.\ Trends Mach.\ Learn., 11(1), 2018.
-[4] V.~Mnih et al. Human-level control through deep reinforcement learning. Nature, 518, 2015.
-[5] T.~Chen and C.~Guestrin. XGBoost: A Scalable Tree Boosting System. KDD, 2016.
-\par}
+A label-blind random 30\% of code groups (seed 42) forms the evaluation set and the rest is the history set:
+
+\begin{table}[htbp]
+\centering
+\caption{The fixed code-group split.}
+\label{tab:split}
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Split & Contracts & Code groups & Patterns & Positives & Positive groups \\
+\midrule
+History    & 13,957 & 6,979 & 200 & 38 & 16 \\
+Evaluation & 7,255  & 2,991 & 162 & 8  & 7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+No code group crosses the split; three groups with mixed labels are kept intact. Twelve evaluation patterns (17 contracts) never occur in history. Evaluation scanner outputs and evaluation labels are stored in separate files, and only the simulator reads the labels.
+
+\section{Modeling Methodology}
+
+\subsection{Review simulator}
+
+The simulator holds the evaluation labels. At each step a strategy sees only the remaining contracts' addresses and scanner patterns, the results of its own earlier reviews and the remaining budget. It returns one address; the simulator reveals that contract's label, removes it from the pool and charges one unit of budget. Reviewing a contract twice or past the budget is rejected. Every run starts from a fresh simulator and a fresh strategy, so no strategy sees labels revealed to another.
+
+\subsection{Strategies}
+
+\textbf{Random} picks uniformly among the remaining contracts, not among patterns, so its expected findings are $8B / 7{,}255$.
+
+\textbf{Pattern models.} Each pattern $g$ has an independent Beta prior on its positive rate. With $S_g$ positives and $F_g$ negatives in history, its posterior is $\mathrm{Beta}(\alpha + S_g, \beta + F_g)$, with $\alpha = \beta = 1$ in the main runs; patterns unseen in history keep the prior. Three strategies share this model and differ only in how they choose:
+\begin{itemize}\setlength{\itemsep}{1pt}
+\item \textbf{Static} ranks patterns by the history posterior mean $(\alpha + S_g)/(\alpha + \beta + S_g + F_g)$ and never updates.
+\item \textbf{Greedy} picks the pattern with the highest \emph{current} posterior mean and adds each review's result to that pattern's counts.
+\item \textbf{Thompson sampling (TS)}~[3] draws $\theta_g \sim \mathrm{Beta}(\alpha + S_g, \beta + F_g)$ for every pattern that still has contracts, reviews the pattern with the largest draw, and updates like greedy.
+\end{itemize}
+Static and greedy start from the same estimates, so their difference isolates the effect of feedback; greedy and TS share updates, so their difference isolates exploration. Ties between patterns are broken uniformly at random.
+
+\textbf{Deep Q-network (DQN)}~[4]. Actions are the 665 logically possible flagged patterns ($3^6 - 2^6$), declared without looking at data; patterns with no remaining contracts are masked. For each pattern the state holds five observable numbers: $\log(1+\alpha_g)/10$, $\log(1+\beta_g)/10$, the posterior mean, $\log(1 + \text{remaining contracts})/10$ and the remaining budget divided by 100. These are joined with an 18-dimensional one-hot code of the pattern and passed through a shared encoder ($23 \to 32$, ReLU). A masked mean and max over all available patterns form a context vector, and a head ($96 \to 32 \to 1$) outputs $Q(s, a)$ for every pattern, so the network has 3,905 parameters and can score patterns it never saw in training. Training uses only the history set: each of 200 episodes draws a fresh label-blind support/query split of the inner training groups, initializes the posterior from the support labels, draws a budget from $\{25, 50, 100\}$ and reviews the query pool with reward 1 per positive ($\gamma = 1$). We use experience replay (capacity 2,000, batch 32), a target network updated every 100 gradient steps, Adam with learning rate $3 \times 10^{-4}$, Huber loss, gradient clipping at 10, and $\epsilon$-greedy exploration decaying from 1.0 to 0.1 over the first 70\% of episodes (11,550 environment steps, 2,824 gradient updates in total). During evaluation the weights are frozen; only the observed counts are updated.
+
+\textbf{Supervised rankers.} L2-regularized logistic regression and XGBoost~[5] predict the positive label from 18 one-hot features (each scanner is \pat{0}, \pat{1} or \pat{N/A}) and review patterns in order of predicted probability, without updates. Logistic regression compares $C \in \{0.01, 0.1, 1, 10\}$; XGBoost fixes 100 trees, learning rate 0.05 and $\lambda = 10$ and compares depth $\in \{1, 2, 3\}$. The selected setting is refit on the full history set.
+
+\textbf{Model selection.} Both learned families are tuned on an inner code-group split of history (20\% of groups, seed 498): 11,394 training contracts with 36 positives and 2,563 validation contracts with 2 positives. Candidates are compared by mean validation findings over the three budgets and three fixed seeds; ties go to the earliest DQN checkpoint, the strongest penalty and the shallowest trees. Evaluation labels are not used for training or model selection. During evaluation, the DQN receives feedback only from contracts it has reviewed, while its network weights remain frozen. A suite of 40 automated tests checks label isolation, budget accounting, duplicate rejection, tie handling and reproducibility. Table~\ref{tab:settings} lists the training and selection settings.
+
+\begin{table}[htbp]
+\centering
+\caption{Training and selection settings of the learned methods. All of them are fixed in the code; nothing was tuned on the evaluation set.}
+\label{tab:settings}
+\small
+\begin{tabular}{ll}
+\toprule
+Setting & Value \\
+\midrule
+\multicolumn{2}{l}{\emph{DQN}} \\
+Actions & 665 possible flagged patterns, empty ones masked \\
+Network & encoder $23 \to 32$, mean/max context, head $96 \to 32 \to 1$ (3,905 parameters) \\
+Episodes & 200 (11,550 environment steps, 2,824 gradient updates) \\
+Episode task & label-blind support/query split of inner-training groups (50\% query) \\
+Budget per episode & drawn from $\{25, 50, 100\}$ \\
+Reward, discount & 1 per positive, $\gamma = 1$ \\
+Exploration & $\epsilon$-greedy, 1.0 to 0.1 over the first 70\% of episodes \\
+Replay, batch & capacity 2,000, batch 32; learning starts after 256 steps, every 4 steps \\
+Optimizer & Adam, learning rate $3 \times 10^{-4}$, Huber loss, gradient clipping at 10 \\
+Target network & synchronized every 100 gradient updates \\
+Validation & every 40 episodes; budgets 25/50/100 $\times$ seeds 101--103 \\
+Selected checkpoint & episode 40 (earliest of tied checkpoints) \\
+\midrule
+\multicolumn{2}{l}{\emph{Supervised rankers}} \\
+Features & 18 one-hot columns (six scanners $\times$ \pat{0}/\pat{1}/\pat{N/A}) \\
+L2 logistic regression & $C \in \{0.01, 0.1, 1, 10\}$, L-BFGS; selected $C = 0.01$ \\
+XGBoost & 100 trees, learning rate 0.05, $\lambda = 10$, depth $\in \{1, 2, 3\}$; selected 1 \\
+Selection & mean inner-validation findings; refit on all 13,957 history contracts \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section{Evaluation and Analysis}
+
+Every strategy is run on the same evaluation pool with 100 pre-fixed selection seeds (0--99) at each budget, 2,100 runs in total; the DQN sees the remaining budget, so every budget is a separate run. The main metric is $F(B)$. We report the mean, the sample standard deviation and the range over seeds, and compare each strategy with static ranking seed by seed (wins, ties and losses). The seeds vary only selection randomness on one fixed split with fixed models; they do not measure variation across data. All numbers were recomputed from the saved step-by-step traces and reproduced in a second environment.
+
+Two analyses were added after the main results, to describe the benchmark rather than to choose a method:
+\begin{itemize}\setlength{\itemsep}{1pt}
+\item \textbf{Near-clone decomposition.} Three of the 8 evaluation positives have a history positive with shingle Jaccard 0.79--0.84, just under the 0.90 grouping threshold, so they are near-copies of training positives that the split did not catch. We count, in the same runs, how many findings come from these three contracts and how many from the other five. This splits existing runs; it is not a re-run without the three contracts, whose feedback still shaped later choices.
+\item \textbf{Prior sensitivity.} We rerun static, greedy and TS (100 seeds each) under four priors fixed before these runs: Beta(1,1), Beta(0.5,0.5) and base-rate priors $\mathrm{Beta}(n_0 p_0, n_0(1 - p_0))$ with $p_0 = 38/13{,}957 = 0.27\%$ and $n_0 \in \{2, 20\}$.
+\end{itemize}
+
+\subsection{Reproducibility}
+
+The raw data are downloaded from the pinned commit, and the SHA-256 checksums of all 21,266 extracted files are stored in the repository. One script rebuilds the code groups and the split from the raw table; separate scripts run the pilots, train and evaluate the DQN and the supervised rankers, and run the 100-seed repeats and the prior sensitivity check. The main experiments save a step-by-step trace of every run (strategy, seed, budget, step, contract, pattern, label and score); the prior sensitivity check saves the findings of each run at budgets 25, 50 and 100. The tables and figures are computed from the raw data, these run records and the training logs. Everything runs on a CPU; PyTorch and XGBoost run in separate processes because their OpenMP runtimes conflict on macOS.
+
+Two levels of reproduction should be distinguished. \emph{Re-evaluating the saved models} reproduces the numbers in this report: in the environments we tested, rebuilding the split from the raw data gave identical split files, and rerunning every evaluation gave identical results, apart from DQN Q-values that differed by at most $2.4 \times 10^{-7}$ across machines. \emph{Retraining} the DQN and the supervised rankers from scratch is also scripted, but with other software versions or hardware it can give slightly different models, and therefore possibly different results.
+
+\section{Results and Conclusions}
+
+\begin{table}[htbp]
+\centering
+\caption{Positives found over 100 selection seeds on one split (8 positives exist): mean (SD) and [min, max].}
+\label{tab:main}
+\small
+\begin{tabular}{lccc}
+\toprule
+Strategy & $B = 25$ & $B = 50$ & $B = 100$ \\
+\midrule
+Random            & 0.00 (0.00) [0, 0] & 0.01 (0.10) [0, 1] & 0.05 (0.22) [0, 1] \\
+Static            & 3.26 (0.46) [3, 5] & \textbf{6.00} (0.00) [6, 6] & \textbf{6.00} (0.00) [6, 6] \\
+Greedy            & 4.03 (0.67) [3, 5] & 5.34 (0.48) [5, 6] & 5.75 (0.44) [5, 6] \\
+Thompson sampling & 3.07 (1.01) [1, 6] & 5.32 (0.57) [4, 7] & 5.83 (0.57) [5, 7] \\
+DQN               & \textbf{5.00} (0.00) [5, 5] & 5.00 (0.00) [5, 5] & \textbf{6.00} (0.00) [6, 6] \\
+L2 logistic reg.  & 4.00 (0.00) [4, 4] & 4.00 (0.00) [4, 4] & \textbf{6.00} (0.00) [6, 6] \\
+XGBoost           & 4.00 (0.00) [4, 4] & 4.00 (0.00) [4, 4] & 5.07 (0.26) [5, 6] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{fig/curves.pdf}
+\caption{Cumulative findings in the budget-100 runs: mean over 100 seeds (line) and 5th--95th percentile band. Dotted lines mark $B = 25$ and $B = 50$.}
+\label{fig:curves}
+\end{figure}
+
+Table~\ref{tab:main} and Figure~\ref{fig:curves} give the main results. On average, every non-random strategy finds 3--5 of the 8 positives within 25 reviews and 5--6 within 100, while random review finds 0.05 (expected 0.11). Single runs vary more: Thompson sampling finds between 1 and 6 positives at $B = 25$ and between 5 and 7 at $B = 100$. Ranking by scanner pattern is therefore far better than unguided review. The differences between non-random strategies are small, about one finding, and several strategies find the same number in every seed (SD 0).
+
+\begin{table}[htbp]
+\centering
+\caption{Seed-by-seed comparison with static ranking: mean difference in positives found and wins / ties / losses over the 100 seeds.}
+\label{tab:paired}
+\small
+\begin{tabular}{lccc}
+\toprule
+Strategy & $B = 25$ & $B = 50$ & $B = 100$ \\
+\midrule
+Random            & $-3.26$ (0 / 0 / 100) & $-5.99$ (0 / 0 / 100) & $-5.95$ (0 / 0 / 100) \\
+Greedy            & $+0.77$ (67 / 25 / 8) & $-0.66$ (0 / 34 / 66) & $-0.25$ (0 / 75 / 25) \\
+Thompson sampling & $-0.19$ (27 / 33 / 40) & $-0.68$ (1 / 34 / 65) & $-0.17$ (9 / 65 / 26) \\
+DQN               & $+1.74$ (99 / 1 / 0) & $-1.00$ (0 / 0 / 100) & $\phantom{+}0.00$ (0 / 100 / 0) \\
+L2 logistic reg.  & $+0.74$ (75 / 24 / 1) & $-2.00$ (0 / 0 / 100) & $\phantom{+}0.00$ (0 / 100 / 0) \\
+XGBoost           & $+0.74$ (75 / 24 / 1) & $-2.00$ (0 / 0 / 100) & $-0.93$ (0 / 7 / 93) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{fig/budgets.pdf}
+\caption{Mean positives found (dot and label) and the 5th--95th percentile range over 100 seeds (line), with every budget run separately.}
+\label{fig:budgets}
+\end{figure}
+
+Table~\ref{tab:paired} compares every strategy with static ranking seed by seed, and Figure~\ref{fig:budgets} shows the spread across seeds. No strategy beats static at every budget. Every learned method beats it at $B = 25$ in most seeds, loses at $B = 50$ in every seed, and ties or loses at $B = 100$.
+
+\subsection{RQ1: Does feedback help?}
+
+Greedy beats static at $B = 25$ (4.03 vs 3.26; 67 paired wins, 25 ties, 8 losses) by moving on to untried rare patterns after a negative review. It falls behind at larger budgets (66 paired losses and no wins at $B = 50$; 25 losses and no wins at $B = 100$): one or two negatives can push a rare pattern down the ranking even when a positive sits deeper in it. On this split and with the default prior, greedy updating beats static ranking only at $B = 25$.
+
+\subsection{RQ2: Is exploration worth it?}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.72\linewidth]{fig/patterns.pdf}
+\caption{History patterns: size versus the initial Beta(1,1) estimate $(S+1)/(n+2)$. Patterns with few history contracts start far above the 0.27\% base rate.}
+\label{fig:patterns}
+\end{figure}
+
+Under Beta(1,1), TS does not beat static on average at any budget (paired differences $-0.19$, $-0.68$ and $-0.17$ at $B = 25, 50, 100$). Static never explores in response to feedback, but the Beta(1,1) prior gives patterns with little history a high initial estimate: 0.5 for a pattern unseen in history and 0.33 after a single negative, far above the 0.27\% base rate (Figure~\ref{fig:patterns}). Static's fixed ranking therefore reviews several rare patterns first. Four of static's six findings come from patterns with zero or one history contract; the other two come from \pat{1|1|1|N/A|0|1}, which has 10 positives among 15 history contracts.
+
+\begin{table}[htbp]
+\centering
+\caption{Prior sensitivity: mean positives found over 100 seeds at $B = 25 / 50 / 100$.}
+\label{tab:prior}
+\small
+\begin{tabular}{lccc}
+\toprule
+Prior & Static & Greedy & Thompson sampling \\
+\midrule
+Beta(1,1) (main)          & 3.26 / 6.00 / 6.00 & 4.03 / 5.34 / 5.75 & 3.07 / 5.32 / 5.83 \\
+Beta(0.5,0.5)             & 3.00 / 6.00 / 6.00 & 3.53 / 5.26 / 5.74 & 3.34 / 5.21 / 5.78 \\
+Base rate, $n_0 = 2$      & 2.00 / 2.00 / 2.00 & 2.00 / 2.00 / 2.00 & 2.32 / 2.97 / 3.98 \\
+Base rate, $n_0 = 20$     & 2.00 / 2.00 / 2.00 & 2.00 / 2.00 / 2.00 & 2.41 / 3.10 / 4.41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{fig/prior.pdf}
+\caption{Mean positives found under four priors (100 seeds each).}
+\label{fig:prior}
+\end{figure}
+
+The prior sensitivity check (Table~\ref{tab:prior}, Figure~\ref{fig:prior}) changes the picture. Under base-rate priors, rare patterns no longer start high, and static and greedy find exactly 2 positives at every budget; both are near-clones in \pat{1|1|1|N/A|0|1}. TS still explores because its draws from wide posteriors are sometimes large, and it finds 3.98 ($n_0 = 2$) and 4.41 ($n_0 = 20$) at $B = 100$. Its lead over static grows from 0.3--0.4 at $B = 25$ to 2.0--2.4 at $B = 100$, which matches the hypothesis that exploration pays when the budget leaves room to use it. The support is conditional, however: on this split, exploration added findings when the prior did not already rank rare patterns first, and under Beta(1,1) static did as well or better.
+
+\subsection{RQ3: Do learned policies help?}
+
+The DQN finds 5 positives at $B = 25$ in every run (99 paired wins and 1 tie over static), and both supervised rankers find 4. At larger budgets this lead disappears: at $B = 50$ the DQN loses to static in all 100 runs, and at $B = 100$ the DQN and logistic regression tie with static at 6 while XGBoost finds 5.07.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{fig/nearclone.pdf}
+\caption{Mean positives per run split into the three near-clone positives (light) and the other five (dark), counted in the same runs.}
+\label{fig:nearclone}
+\end{figure}
+
+The near-clone decomposition (Figure~\ref{fig:nearclone}, Table~\ref{tab:nearclone}) shows that the three near-clone positives contribute much of the learned methods' early findings: the learned methods find all three in every run, already within 25 reviews. The advantage does not disappear entirely: counting only the other five positives at $B = 25$, the DQN finds 2.00 against 1.26 for static, though not more than greedy (2.03) or TS (2.32). Counting only the other five positives in the same runs, static finds 4.00, greedy 3.75 and TS 3.65 at $B = 100$, against 3.00 for the DQN and logistic regression and 2.07 for XGBoost. Because this decomposition reuses existing runs, it shows where the findings came from, not how the strategies would perform on a benchmark without near-clones. It also cannot tell whether code similarity caused the advantage: no model sees source code, and the near-clones reach the models only through their scanner patterns.
+
+\begin{table}[htbp]
+\centering
+\caption{Near-clone decomposition: mean near-clone positives + mean other positives per run, counted in the same runs (not a re-run).}
+\label{tab:nearclone}
+\small
+\begin{tabular}{lccc}
+\toprule
+Strategy & $B = 25$ & $B = 50$ & $B = 100$ \\
+\midrule
+Random            & 0.00 + 0.00 & 0.01 + 0.00 & 0.02 + 0.03 \\
+Static            & 2.00 + 1.26 & 2.00 + 4.00 & 2.00 + 4.00 \\
+Greedy            & 2.00 + 2.03 & 2.00 + 3.34 & 2.00 + 3.75 \\
+Thompson sampling & 0.75 + 2.32 & 2.02 + 3.30 & 2.18 + 3.65 \\
+DQN               & 3.00 + 2.00 & 3.00 + 2.00 & 3.00 + 3.00 \\
+L2 logistic reg.  & 3.00 + 1.00 & 3.00 + 1.00 & 3.00 + 3.00 \\
+XGBoost           & 3.00 + 1.00 & 3.00 + 1.00 & 3.00 + 2.07 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\linewidth]{fig/dqn_training.pdf}
+\caption{DQN training. Left: positives found per training episode and the scaled $\epsilon$ schedule. Right: inner-validation score of each checkpoint, identical at every budget.}
+\label{fig:dqn}
+\end{figure}
+
+Model selection also had no signal (Figure~\ref{fig:dqn}). Every DQN checkpoint and every supervised candidate scored exactly 1.0 validation finding at every budget and seed, because the inner validation set has only 2 positives: one is the only validation contract in a pattern whose two inner-training contracts are both positive, and the other sits in a pattern with no positives among 39 inner-training contracts. The episode-40 checkpoint, $C = 0.01$ and depth 1 were therefore chosen by the tie rule. On this split, the learned policies do not lead consistently across budgets (Table~\ref{tab:paired}).
+
+\subsection{Limitations}
+
+\begin{itemize}\setlength{\itemsep}{1pt}
+\item \textbf{One split, 8 positives.} All comparisons use one evaluation set, which was also inspected during development. The 100 seeds and their standard deviations measure selection randomness only, not variation across data. The observed differences are specific to this evaluation pool; their consistency across other data splits remains unknown.
+\item \textbf{Labels.} A finding is an author label, not an exploit we verified, and 12 of the 46 labels were revised after the paper.
+\item \textbf{Grouping threshold.} Three evaluation positives are near-copies of history positives just below the 0.90 threshold; a lower threshold was not tested.
+\item \textbf{Equal costs.} Every review costs one unit, while real audits differ in effort.
+\item \textbf{Scope.} The suggested local demonstration of the reentrancy mechanism was not built.
+\end{itemize}
+
+\clearpage
+\subsection{Conclusion}
+
+On this split, ranking alerts by scanner pattern turned 0.11 expected positives in 100 random reviews into 5--6 of 8 on average, and some of these findings came from patterns that are rare in history. Feedback helped greedy only at $B = 25$. The value of exploration depended on the prior: Thompson sampling added about two findings over static ranking under base-rate priors but none under Beta(1,1), where the prior alone already ranked rare patterns first. Three near-clone positives made up much of the learned policies' early findings, and no learned policy led at every budget. With one split and 8 positives, these results describe this benchmark and do not single out a best method. Next steps are several pre-registered group splits, a lower Jaccard similarity threshold for grouping, fixed in advance, and features from the contract source code.
+
+\section*{References}
+{\small
+\begin{enumerate}\setlength{\itemsep}{0pt}
+\item[{[1]}] Z.~Zheng et al. Turn the Rudder: A Beacon of Reentrancy Detection for Smart Contracts on Ethereum. ICSE, 2023.
+\item[{[2]}] InPlusLab. ReentrancyStudy-Data. \url{https://github.com/InPlusLab/ReentrancyStudy-Data}.
+\item[{[3]}] D.~Russo et al. A Tutorial on Thompson Sampling. Foundations and Trends in Machine Learning, 11(1), 2018.
+\item[{[4]}] V.~Mnih et al. Human-level control through deep reinforcement learning. Nature, 518, 2015.
+\item[{[5]}] T.~Chen and C.~Guestrin. XGBoost: A Scalable Tree Boosting System. KDD, 2016.
+\end{enumerate}
+}
+
+\clearpage
+\appendix
+\section{Code Repository}
+
+All code, processed data, saved results and the source of this report are available at
+\begin{center}
+\url{https://github.com/goblin-high-priest/reentrancy-alert-triage}
+\end{center}
+The raw dataset is not stored in the repository; its README explains how to download it from the pinned upstream commit and check it against the recorded checksums.
+
+\begin{table}[htbp]
+\centering
+\caption{Main files in the repository.}
+\label{tab:files}
+\small
+\begin{tabular}{lp{0.52\linewidth}}
+\toprule
+File or folder & Contents \\
+\midrule
+\texttt{prepare\_data.py} & Code grouping and the fixed history/evaluation split \\
+\texttt{review\_environment.py} & Review simulator that hides unreviewed labels and enforces the budget \\
+\texttt{strategies.py} & Random, static, greedy and Thompson sampling strategies \\
+\texttt{dqn.py}, \texttt{run\_dqn.py} & DQN model, training and evaluation \\
+\texttt{supervised.py}, \texttt{run\_supervised.py} & Logistic regression and XGBoost rankers \\
+\texttt{run\_baselines.py}, \texttt{run\_repeated.py} & Single-seed pilots and the 100-seed repeated experiment \\
+\texttt{dataset\_walkthrough.ipynb} & Step-by-step data checks, grouping and split \\
+\texttt{analysis.ipynb} & Experiments, tables and figures \\
+\texttt{report/} & Report source, figure script and prior sensitivity analysis \\
+\texttt{data/processed/}, \texttt{results/} & Prepared split files, trained models and step-by-step traces \\
+\texttt{tests/} & 40 automated tests \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{How to Reproduce the Results}
+
+After downloading the dataset as described in the repository README, the numbers in this report are checked with the saved models:
+\begin{verbatim}
+conda env create -f environment.yml && conda activate ie498
+python prepare_data.py                  # code groups and split
+python run_baselines.py --include-thompson
+python run_dqn.py evaluate              # uses the saved DQN
+python run_supervised.py evaluate       # uses the saved rankers
+python run_repeated.py                  # 100 seeds x 7 strategies x 3 budgets
+python report/prior_sensitivity.py
+python report/figures.py                # writes report/fig/
+python -m pytest -q                     # 40 tests
+\end{verbatim}
+To retrain the learned models from scratch, run the training stages before the evaluation stages. With other software versions or hardware, the retrained models, and possibly the results, can differ slightly from those reported:
+\begin{verbatim}
+python run_dqn.py train
+python run_supervised.py train
+\end{verbatim}
 
 \end{document}
