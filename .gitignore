@@ -29,3 +29,11 @@ tools/
 
 # Internal handoff notes (synced to the claude.ai project instead)
 PROJECT_BRIEF.md
+
+# LaTeX build files
+report/*.aux
+report/*.log
+report/*.toc
+report/*.lof
+report/*.lot
+report/*.out
