@@ -21,14 +21,18 @@ def pool():
 
 
 def environment(budget=5, flip=False):
-    return ReviewEnvironment(pool(), {str(i): int((i % 2 == 0) != flip) for i in range(10)}, budget)
+    return ReviewEnvironment(
+        pool(), {str(i): int((i % 2 == 0) != flip) for i in range(10)}, budget
+    )
 
 
 def test_observation_hides_unreviewed_labels_and_source_metadata():
     env = environment()
     before = env.observe()
     assert before.completed_reviews == ()
-    assert all(set(asdict(c)) == {"address", "pattern"} for c in before.candidates)
+    assert all(
+        set(asdict(c)) == {"address", "pattern"} for c in before.candidates
+    )
     result = env.review("0")
     after = env.observe()
     assert after.completed_reviews == (result,)
@@ -65,13 +69,13 @@ def test_session_stops_at_budget_or_pool_exhaustion(budget, expected):
         assert results[-1].cumulative_findings == sum(r.label for r in results)
 
     if env.observe().candidates:
-
         with pytest.raises(BudgetExhaustedError):
             env.review(env.observe().candidates[0].address)
 
 
 def test_sessions_are_independent():
-    first, second = environment(), environment()
+    first = environment()
+    second = environment()
     first.review("0")
     assert len(second.observe().candidates) == 10
 

@@ -15,29 +15,31 @@ from torch import nn
 from review_environment import environment_from_rows
 from strategies import GreedyStrategy, counts_from_rows
 
-# All logically possible flagged patterns, declared without looking at test data.
-PATTERNS = tuple(p for p in itertools.product(("0", "1", "N/A"), repeat=6) if "1" in p)
+# All logically possible flagged patterns, declared without looking at test
+# data
+PATTERNS = tuple(
+    p for p in itertools.product(("0", "1", "N/A"), repeat=6) if "1" in p
+)
 PATTERN_INDEX = {p: i for i, p in enumerate(PATTERNS)}
 N_ACTIONS = len(PATTERNS)  # 3**6 - 2**6 = 665
 STATE_FEATURES = 5
 
 
+# Split rows into support and query by code group, without looking at labels
 def episode_partition(rows, seed, query_fraction=0.5):
-    """Split rows into support and query by code group, without looking at labels."""
     groups = sorted({r["code_group"] for r in rows})
     random.Random(seed).shuffle(groups)
     count = min(len(groups) - 1, max(1, round(len(groups) * query_fraction)))
     query_groups = set(groups[:count])
 
-    return (
-        [r for r in rows if r["code_group"] not in query_groups],
-        [r for r in rows if r["code_group"] in query_groups],
-    )
+    support = [r for r in rows if r["code_group"] not in query_groups]
+    query = [r for r in rows if r["code_group"] in query_groups]
+
+    return support, query
 
 
+# Encode what the policy may see; labels arrive only through update
 class StateTracker:
-    """Encode what the policy may see; labels arrive only through update."""
-
     def __init__(self, history_counts, alpha=1.0, beta=1.0):
         self.posterior = GreedyStrategy(history_counts, alpha=alpha, beta=beta)
 
@@ -61,24 +63,31 @@ class StateTracker:
         self.posterior.update(result)
 
 
+# Shared MLP per pattern plus pooled context; outputs Q(s, a) for every
+# pattern. Shared weights also score patterns never seen in training.
 class QNetwork(nn.Module):
-    """Shared MLP per pattern plus pooled context; outputs Q(s, a) for every pattern.
-
-    Shared weights also score patterns never seen in training.
-    """
-
     def __init__(self):
         super().__init__()
-        codes = np.array([[("0", "1", "N/A").index(v) for v in p] for p in PATTERNS])
+
+        # Fixed one-hot encoding of every pattern
+        codes = np.array(
+            [[("0", "1", "N/A").index(v) for v in p] for p in PATTERNS]
+        )
         onehot = np.eye(3, dtype=np.float32)[codes].reshape(N_ACTIONS, 18)
         self.register_buffer("pattern_encoding", torch.from_numpy(onehot))
+
         self.encoder = nn.Sequential(nn.Linear(23, 32), nn.ReLU())
-        self.head = nn.Sequential(nn.Linear(96, 32), nn.ReLU(), nn.Linear(32, 1))
+        self.head = nn.Sequential(
+            nn.Linear(96, 32), nn.ReLU(), nn.Linear(32, 1)
+        )
 
     def forward(self, state):
         mask = state[:, :, 3] > 0
-        patterns = self.pattern_encoding.unsqueeze(0).expand(state.shape[0], -1, -1)
+        patterns = self.pattern_encoding.unsqueeze(0)
+        patterns = patterns.expand(state.shape[0], -1, -1)
         local = self.encoder(torch.cat([state, patterns], dim=-1))
+
+        # Mean and max over the patterns that still have contracts
         weights = mask.unsqueeze(-1)
         pooled_mean = (local * weights).sum(1) / weights.sum(1).clamp(min=1)
         pooled_max = local.masked_fill(~weights, -1e9).max(1).values
@@ -98,7 +107,8 @@ def choose_action(network, state, rng, epsilon=0.0):
         return int(rng.choice(valid)), None
 
     with torch.no_grad():
-        values = network(torch.from_numpy(state).unsqueeze(0))[0].cpu().numpy()
+        x = torch.from_numpy(state).unsqueeze(0)
+        values = network(x)[0].cpu().numpy()
 
     best = values[valid].max()
     action = int(rng.choice(valid[values[valid] == best]))
@@ -115,10 +125,18 @@ def masked_bootstrap(values, next_states, dones):
 
 class ReplayBuffer:
     def __init__(self, capacity=2000):
-        self.capacity, self.items, self.position = capacity, [], 0
+        self.capacity = capacity
+        self.items = []
+        self.position = 0
 
     def add(self, state, action, reward, next_state, done):
-        item = (state.copy(), action, float(reward), next_state.copy(), bool(done))
+        item = (
+            state.copy(),
+            action,
+            float(reward),
+            next_state.copy(),
+            bool(done),
+        )
 
         if len(self.items) < self.capacity:
             self.items.append(item)
@@ -145,7 +163,8 @@ def optimize_dqn(network, target, optimizer, batch, gamma=1.0):
     predicted = network(states).gather(1, actions[:, None]).squeeze(1)
 
     with torch.no_grad():
-        expected = rewards + gamma * masked_bootstrap(target(next_states), next_states, dones)
+        bootstrap = masked_bootstrap(target(next_states), next_states, dones)
+        expected = rewards + gamma * bootstrap
 
     loss = nn.functional.smooth_l1_loss(predicted, expected)
     optimizer.zero_grad()
@@ -166,27 +185,33 @@ class DQNStrategy:
         self.last_q_value = None
 
     def select(self, observation):
-        action, value = choose_action(self.network, self.tracker.encode(observation), self._rng)
+        state = self.tracker.encode(observation)
+        action, value = choose_action(self.network, state, self._rng)
         self.last_q_value = value
+
         pattern = PATTERNS[action]
-        addresses = sorted(c.address for c in observation.candidates if c.pattern == pattern)
+        addresses = sorted(
+            c.address for c in observation.candidates if c.pattern == pattern
+        )
 
         return self._rng.choice(addresses)
 
     def update(self, result):
-        # Evaluation updates the observed state only, never the network.
+        # Evaluation updates the observed state only, never the network
         self.tracker.update(result)
 
 
 def evaluate_episode(network, support, query, budget, seed):
-    env = environment_from_rows(query, budget)
+    environment = environment_from_rows(query, budget)
     policy = DQNStrategy(network, counts_from_rows(support), seed)
     trace = []
+    observation = environment.observe()
 
-    while not (observation := env.observe()).done:
+    while not observation.done:
         address = policy.select(observation)
-        result = env.review(address)
+        result = environment.review(address)
         policy.update(result)
         trace.append({**result.to_record(), "q_value": policy.last_q_value})
+        observation = environment.observe()
 
     return trace

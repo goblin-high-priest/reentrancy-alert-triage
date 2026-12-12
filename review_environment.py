@@ -1,10 +1,20 @@
-"""Review simulator: strategies see scanner patterns, never unreviewed labels."""
+"""Review simulator.
+
+Strategies see scanner patterns, never unreviewed labels.
+"""
 
 import csv
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-SCANNERS = ("oyente", "mythril", "securify1", "securify2", "smartian", "sailfish")
+SCANNERS = (
+    "oyente",
+    "mythril",
+    "securify1",
+    "securify2",
+    "smartian",
+    "sailfish",
+)
 
 
 @dataclass(frozen=True)
@@ -44,12 +54,13 @@ class BudgetExhaustedError(RuntimeError):
     pass
 
 
+# Each review costs one unit of budget and reveals exactly one label
 class ReviewEnvironment:
-    """Each review costs one unit of budget and reveals exactly one label."""
-
     def __init__(self, candidates, labels, budget):
         self._labels = dict(labels)
-        self._remaining = {c.address: c for c in sorted(candidates, key=lambda c: c.address)}
+        self._remaining = {
+            c.address: c for c in sorted(candidates, key=lambda c: c.address)
+        }
         self._budget = budget
         self._results = []
         self._findings = 0
@@ -63,16 +74,17 @@ class ReviewEnvironment:
         )
 
     def review(self, address):
-
         if address not in self._remaining:
             raise ValueError(f"{address} is not in the remaining pool")
 
         if len(self._results) >= self._budget:
             raise BudgetExhaustedError("Review budget is exhausted")
 
+        # Reveal the label only for the reviewed contract
         candidate = self._remaining.pop(address)
         label = self._labels.pop(address)
         self._findings += label
+
         step = len(self._results) + 1
         result = ReviewResult(
             step=step,
@@ -93,24 +105,27 @@ class ReviewEnvironment:
         return tuple(self._results)
 
 
+# Build a simulator from rows with address, pattern and true_positive columns
 def environment_from_rows(rows, budget):
-    """Build a simulator from rows with address, pattern and true_positive columns."""
-    return ReviewEnvironment(
-        [Candidate(r["address"], tuple(r["pattern"].split("|"))) for r in rows],
-        {r["address"]: int(r["true_positive"]) for r in rows},
-        budget,
-    )
+    candidates = [
+        Candidate(r["address"], tuple(r["pattern"].split("|"))) for r in rows
+    ]
+    labels = {r["address"]: int(r["true_positive"]) for r in rows}
+
+    return ReviewEnvironment(candidates, labels, budget)
 
 
+# Every evaluation contract's address, pattern and label (no code group)
 def load_evaluation_rows(processed_dir):
-    """Address, pattern and label of every evaluation contract; the code group is dropped."""
     processed_dir = Path(processed_dir)
 
     with (processed_dir / "evaluation_features.csv").open(newline="") as f:
         patterns = {r["address"]: r["pattern"] for r in csv.DictReader(f)}
 
     with (processed_dir / "evaluation_labels.csv").open(newline="") as f:
-        return [{**r, "pattern": patterns[r["address"]]} for r in csv.DictReader(f)]
+        return [
+            {**r, "pattern": patterns[r["address"]]} for r in csv.DictReader(f)
+        ]
 
 
 def load_review_environment(processed_dir, budget):

@@ -1,4 +1,7 @@
-"""Five random reviews, step by step; a demonstration, not a strategy comparison."""
+"""Five random reviews, step by step.
+
+A demonstration of the review simulator, not a strategy comparison.
+"""
 
 import argparse
 import csv
@@ -9,17 +12,20 @@ from strategies import RandomStrategy
 
 
 def run_session(environment, strategy):
-    while not (observation := environment.observe()).done:
+    observation = environment.observe()
+
+    while not observation.done:
         result = environment.review(strategy.select(observation))
         strategy.update(result)
+        observation = environment.observe()
 
     return environment.results
 
 
 def save_demo(project_dir, results, budget, seed):
-    out = Path(project_dir) / "results/demo"
-    out.mkdir(parents=True, exist_ok=True)
-    path = out / f"random_seed{seed}_budget{budget}.csv"
+    out_dir = Path(project_dir) / "results/demo"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"random_seed{seed}_budget{budget}.csv"
     records = [result.to_record() for result in results]
 
     with path.open("w", newline="") as f:
@@ -32,17 +38,23 @@ def save_demo(project_dir, results, budget, seed):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--project-dir", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument(
+        "--project-dir", type=Path, default=Path(__file__).resolve().parent
+    )
     parser.add_argument("--budget", type=int, default=5)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    environment = load_review_environment(args.project_dir / "data/processed", args.budget)
+
+    processed_dir = args.project_dir / "data/processed"
+    environment = load_review_environment(processed_dir, args.budget)
     results = run_session(environment, RandomStrategy(args.seed))
 
     for result in results:
         print(
-            f"Step {result.step}: {result.address} | label={result.label} | "
-            f"found={result.cumulative_findings} | budget_left={result.remaining_budget}"
+            f"Step {result.step}: {result.address}, label = {result.label}, "
+            f"found = {result.cumulative_findings}, "
+            f"budget left = {result.remaining_budget}"
         )
 
-    print("Saved demonstration to", save_demo(args.project_dir, results, args.budget, args.seed))
+    path = save_demo(args.project_dir, results, args.budget, args.seed)
+    print(f"Saved demonstration to {path}")

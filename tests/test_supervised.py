@@ -68,10 +68,17 @@ def test_partition_matches_dqn_and_is_label_blind_group_disjoint():
     assert set(r["code_group"] for r in train_rows).isdisjoint(
         r["code_group"] for r in validation_rows
     )
-    flipped = [{**r, "true_positive": str(1 - int(r["true_positive"]))} for r in data]
+    flipped = [
+        {**r, "true_positive": str(1 - int(r["true_positive"]))} for r in data
+    ]
 
-    for original, changed in zip((train_rows, validation_rows), history_partition(flipped)):
-        assert [r["address"] for r in original] == [r["address"] for r in changed]
+    for original, changed in zip(
+        (train_rows, validation_rows), history_partition(flipped)
+    ):
+        assert (
+            [r["address"] for r in original]
+            == [r["address"] for r in changed]
+        )
 
 
 def test_frozen_ranking_ignores_feedback():
@@ -83,16 +90,27 @@ def test_frozen_ranking_ignores_feedback():
         policy = SupervisedStrategy(FixedModel(), "logistic_l2", seed=42)
         trace = collect_trace(env, policy, 3)
         traces.append(trace)
-        assert [r["pattern"] for r in trace] == ["|".join(A), "|".join(A), "|".join(B)]
+        assert (
+            [r["pattern"] for r in trace]
+            == ["|".join(A), "|".join(A), "|".join(B)]
+        )
         assert trace[0]["risk_score"] == trace[1]["risk_score"] == 0.8
 
-    assert [r["address"] for r in traces[0]] == [r["address"] for r in traces[1]]
+    assert (
+        [r["address"] for r in traces[0]]
+        == [r["address"] for r in traces[1]]
+    )
 
 
 def test_training_refit_serialization_without_outer_data(tmp_path):
     root = Path(__file__).resolve().parents[1]
 
-    for name in ["supervised.py", "run_supervised.py", "review_environment.py", "strategies.py"]:
+    for name in [
+        "supervised.py",
+        "run_supervised.py",
+        "review_environment.py",
+        "strategies.py",
+    ]:
         shutil.copyfile(root / name, tmp_path / name)
 
     processed = tmp_path / "data/processed"
@@ -101,28 +119,48 @@ def test_training_refit_serialization_without_outer_data(tmp_path):
 
     with path.open("w", newline="") as f:
         writer = csv.DictWriter(
-            f, fieldnames=["address", *SCANNERS, "pattern", "code_group", "true_positive"]
+            f,
+            fieldnames=[
+                "address",
+                *SCANNERS,
+                "pattern",
+                "code_group",
+                "true_positive",
+            ],
         )
         writer.writeheader()
 
         for r in rows():
-            writer.writerow({**r, **dict(zip(SCANNERS, r["pattern"].split("|")))})
+            writer.writerow(
+                {**r, **dict(zip(SCANNERS, r["pattern"].split("|")))}
+            )
 
     # A fresh interpreter avoids loading incompatible macOS OpenMP runtimes
-    # after the DQN tests have imported torch in this process.
+    # after the DQN tests have imported torch in this process
     script = """
-import sys,json
-import numpy as np
 from pathlib import Path
-from run_supervised import train,load_models
+import sys
+
+import numpy as np
+
+from run_supervised import load_models, train
 from supervised import encode_patterns
-root=Path(sys.argv[1])
-train(root, grids={'logistic_l2':[{'C':.1}],'xgboost':[{'max_depth':1}]},
-      budgets=(3,5),validation_seeds=(1,))
-first,second=load_models(root),load_models(root)
-x=encode_patterns([('1','0','0','N/A','0','0'),('0','1','0','N/A','0','0')])
+
+project_dir = Path(sys.argv[1])
+grids = {"logistic_l2": [{"C": 0.1}], "xgboost": [{"max_depth": 1}]}
+train(project_dir, grids=grids, budgets=(3, 5), validation_seeds=(1,))
+
+first = load_models(project_dir)
+second = load_models(project_dir)
+x = encode_patterns([
+    ("1", "0", "0", "N/A", "0", "0"),
+    ("0", "1", "0", "N/A", "0", "0"),
+])
+
 for name in first:
-    np.testing.assert_allclose(first[name].predict_proba(x),second[name].predict_proba(x))
+    np.testing.assert_allclose(
+        first[name].predict_proba(x), second[name].predict_proba(x)
+    )
 """
     result = subprocess.run(
         [sys.executable, "-c", script, str(tmp_path)],
@@ -132,6 +170,8 @@ for name in first:
         timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    metadata = json.loads((tmp_path / "results/supervised/training_metadata.json").read_text())
+    metadata = json.loads(
+        (tmp_path / "results/supervised/training_metadata.json").read_text()
+    )
     assert metadata["split_summary"]["final_refit_history"]["contracts"] == 100
     assert not (processed / "evaluation_labels.csv").exists()

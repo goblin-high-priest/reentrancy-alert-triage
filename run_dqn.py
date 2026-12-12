@@ -1,7 +1,8 @@
-"""Train the DQN on history only (stage train), then compare five strategies (stage evaluate).
+"""Train the DQN on history only, then compare five strategies.
 
-Training never opens the evaluation files; the checkpoint is chosen on an inner validation
-split of history.
+Stage train never opens the evaluation files; the checkpoint is chosen on an
+inner validation split of history. Stage evaluate runs random, static, greedy,
+Thompson sampling and the DQN on the evaluation pool.
 """
 
 import argparse
@@ -66,11 +67,25 @@ def write_csv(path, rows):
 def inner_split(rows, config):
     groups = [r["code_group"] for r in rows]
     splitter = GroupShuffleSplit(
-        n_splits=1, test_size=config.validation_fraction, random_state=config.seed
+        n_splits=1,
+        test_size=config.validation_fraction,
+        random_state=config.seed,
     )
-    train_idx, validation_idx = next(splitter.split(np.zeros(len(rows)), groups=groups))
+    train_idx, validation_idx = next(
+        splitter.split(np.zeros(len(rows)), groups=groups)
+    )
+    train_rows = [rows[i] for i in train_idx]
+    validation_rows = [rows[i] for i in validation_idx]
 
-    return [rows[i] for i in train_idx], [rows[i] for i in validation_idx]
+    return train_rows, validation_rows
+
+
+def split_summary(rows):
+    return {
+        "contracts": len(rows),
+        "code_groups": len({r["code_group"] for r in rows}),
+        "positives": sum(int(r["true_positive"]) for r in rows),
+    }
 
 
 def validation_score(network, train_rows, validation_rows, config):
@@ -78,153 +93,202 @@ def validation_score(network, train_rows, validation_rows, config):
 
     for budget in config.budgets:
         for seed in config.validation_seeds:
-            trace = evaluate_episode(network, train_rows, validation_rows, budget, seed)
+            trace = evaluate_episode(
+                network, train_rows, validation_rows, budget, seed
+            )
+            findings = sum(r["label"] for r in trace)
             scores.append(
-                {"budget": budget, "seed": seed, "findings": sum(r["label"] for r in trace)}
+                {"budget": budget, "seed": seed, "findings": findings}
             )
 
-    return float(np.mean([r["findings"] for r in scores])), scores
+    mean_findings = float(np.mean([r["findings"] for r in scores]))
+
+    return mean_findings, scores
 
 
 def train(project_dir, config=TrainConfig()):
-    root = Path(project_dir)
-    out = root / "results/dqn"
-    out.mkdir(parents=True, exist_ok=True)
+    project_dir = Path(project_dir)
+    out_dir = project_dir / "results/dqn"
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-    with (root / "data/processed/history.csv").open(newline="") as f:
+    with (project_dir / "data/processed/history.csv").open(newline="") as f:
         history = list(csv.DictReader(f))
 
+    # Inner split of history by code group
     train_rows, validation_rows = inner_split(history, config)
-    write_csv(
-        out / "inner_split.csv",
-        [
-            {"address": r["address"], "code_group": r["code_group"], "split": name}
-            for name, rows in [("train", train_rows), ("validation", validation_rows)]
-            for r in rows
-        ],
-    )
-    split_summary = {
-        name: {
-            "contracts": len(rows),
-            "code_groups": len({r["code_group"] for r in rows}),
-            "positives": sum(int(r["true_positive"]) for r in rows),
-        }
-        for name, rows in [("train", train_rows), ("validation", validation_rows)]
+    split_rows = []
+
+    for name, rows in [("train", train_rows), ("validation", validation_rows)]:
+        for r in rows:
+            split_rows.append({
+                "address": r["address"],
+                "code_group": r["code_group"],
+                "split": name,
+            })
+
+    write_csv(out_dir / "inner_split.csv", split_rows)
+    split_summaries = {
+        "train": split_summary(train_rows),
+        "validation": split_summary(validation_rows),
     }
+
+    # Training settings
     torch.set_num_threads(2)
     torch.manual_seed(config.seed)
     torch.use_deterministic_algorithms(True)
-    rng, replay_rng = random.Random(config.seed), random.Random(config.seed + 1)
+    rng = random.Random(config.seed)
+    replay_rng = random.Random(config.seed + 1)
+
     network = QNetwork()
     target = copy.deepcopy(network).eval()
     optimizer = torch.optim.Adam(network.parameters(), lr=config.learning_rate)
     replay = ReplayBuffer(config.replay_capacity)
-    log, validation_log = [], []
-    steps, updates, best_score, best_episode, best_state = 0, 0, -float("inf"), None, None
+
+    log = []
+    validation_log = []
+    steps = 0
+    updates = 0
+    best_score = -float("inf")
+    best_episode = None
+    best_state = None
     started = time.perf_counter()
-    print("Inner split:", split_summary, flush=True)
+    print("Inner split:", split_summaries, flush=True)
 
     for episode in range(1, config.episodes + 1):
-        # A fresh support/query split of the inner training groups; query labels stay hidden.
-        support, query = episode_partition(train_rows, seed=config.seed * 100000 + episode)
+        # A fresh support/query split of the inner training groups; query
+        # labels stay hidden
+        support, query = episode_partition(
+            train_rows, seed=config.seed * 100000 + episode
+        )
         budget = rng.choice(config.budgets)
         environment = environment_from_rows(query, budget)
         tracker = StateTracker(counts_from_rows(support))
-        epsilon = 1.0 - 0.9 * min(1.0, (episode - 1) / max(1.0, 0.7 * config.episodes))
-        rewards, losses = 0, []
-        state = tracker.encode(environment.observe())
+        progress = (episode - 1) / max(1.0, 0.7 * config.episodes)
+        epsilon = 1.0 - 0.9 * min(1.0, progress)
+        rewards = 0
+        losses = []
 
-        while not (observation := environment.observe()).done:
+        observation = environment.observe()
+        state = tracker.encode(observation)
+
+        while not observation.done:
             action, _ = choose_action(network, state, rng, epsilon)
             addresses = sorted(
-                c.address for c in observation.candidates if c.pattern == PATTERNS[action]
+                c.address
+                for c in observation.candidates
+                if c.pattern == PATTERNS[action]
             )
             result = environment.review(rng.choice(addresses))
             tracker.update(result)
-            next_state = tracker.encode(environment.observe())
+
+            observation = environment.observe()
+            next_state = tracker.encode(observation)
             replay.add(state, action, result.label, next_state, result.done)
             steps += 1
             rewards += result.label
             state = next_state
 
-            if (
+            # One gradient update every few steps once the buffer is warm
+            ready = (
                 steps >= config.learning_starts
                 and steps % config.train_every == 0
                 and len(replay.items) >= config.batch_size
-            ):
+            )
+
+            if ready:
                 batch = replay.sample(config.batch_size, replay_rng)
-                losses.append(optimize_dqn(network, target, optimizer, batch, config.gamma))
+                loss = optimize_dqn(
+                    network, target, optimizer, batch, config.gamma
+                )
+                losses.append(loss)
                 updates += 1
 
                 if updates % config.target_update_every == 0:
                     target.load_state_dict(network.state_dict())
 
-        log.append(
-            {
-                "episode": episode,
-                "budget": budget,
-                "epsilon": epsilon,
-                "findings": rewards,
-                "mean_loss": float(np.mean(losses)) if losses else None,
-                "steps": steps,
-                "gradient_updates": updates,
-            }
-        )
+        log.append({
+            "episode": episode,
+            "budget": budget,
+            "epsilon": epsilon,
+            "findings": rewards,
+            "mean_loss": float(np.mean(losses)) if losses else None,
+            "steps": steps,
+            "gradient_updates": updates,
+        })
 
         if episode % 20 == 0:
+            elapsed = time.perf_counter() - started
             print(
-                f"Episode {episode}/{config.episodes}: steps={steps}, return={rewards}, "
-                f"epsilon={epsilon:.3f}, elapsed={time.perf_counter()-started:.1f}s",
+                f"Episode {episode}/{config.episodes}: steps = {steps}, "
+                f"return = {rewards}, epsilon = {epsilon:.3f}, "
+                f"elapsed = {elapsed:.1f}s",
                 flush=True,
             )
 
         if episode % config.validate_every == 0 or episode == config.episodes:
-            score, detail = validation_score(network, train_rows, validation_rows, config)
-            validation_log.extend({"episode": episode, **r} for r in detail)
+            score, detail = validation_score(
+                network, train_rows, validation_rows, config
+            )
 
-            # The earliest checkpoint wins ties.
+            for r in detail:
+                validation_log.append({"episode": episode, **r})
+
+            # The earliest checkpoint wins ties
             if score > best_score:
-                best_score, best_episode = score, episode
+                best_score = score
+                best_episode = episode
                 best_state = copy.deepcopy(network.state_dict())
 
             print(
-                f"Validation episode={episode}: mean findings={score:.4f}; selected={best_episode}",
+                f"Validation episode {episode}: "
+                f"mean findings = {score:.4f}, selected = {best_episode}",
                 flush=True,
             )
 
-    torch.save(best_state, out / "selected_model.pt")
-    write_csv(out / "training_log.csv", log)
-    write_csv(out / "validation_log.csv", validation_log)
+    # Save the selected checkpoint and the logs
+    torch.save(best_state, out_dir / "selected_model.pt")
+    write_csv(out_dir / "training_log.csv", log)
+    write_csv(out_dir / "validation_log.csv", validation_log)
+
     metadata = {
         "config": asdict(config),
         "selected_episode": best_episode,
         "best_validation_score": best_score,
-        "split_summary": split_summary,
+        "split_summary": split_summaries,
         "training_steps": steps,
         "gradient_updates": updates,
         "elapsed_seconds": time.perf_counter() - started,
         "model_parameters": sum(p.numel() for p in network.parameters()),
         "device": "cpu",
     }
-    (out / "training_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    metadata_path = out_dir / "training_metadata.json"
+    metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")
 
     return metadata
 
 
 def evaluate(project_dir, seed=42):
-    root = Path(project_dir)
-    out = root / "results/dqn"
+    project_dir = Path(project_dir)
+    out_dir = project_dir / "results/dqn"
+    processed_dir = project_dir / "data/processed"
+
     torch.set_num_threads(2)
     network = QNetwork()
     network.load_state_dict(
-        torch.load(out / "selected_model.pt", map_location="cpu", weights_only=True)
+        torch.load(
+            out_dir / "selected_model.pt",
+            map_location="cpu",
+            weights_only=True,
+        )
     )
     network.eval()
-    counts = load_history_counts(root / "data/processed")
-    summaries, traces = [], []
+    counts = load_history_counts(processed_dir)
+
+    summaries = []
+    traces = []
 
     for budget in (25, 50, 100):
-        # The DQN sees the remaining budget, so every budget is a separate run.
+        # The DQN sees the remaining budget, so every budget is a separate run
         policies = [
             RandomStrategy(seed),
             StaticStrategy(counts, seed),
@@ -234,33 +298,31 @@ def evaluate(project_dir, seed=42):
         ]
 
         for policy in policies:
-            env = load_review_environment(root / "data/processed", budget)
+            environment = load_review_environment(processed_dir, budget)
             records = []
+            observation = environment.observe()
 
-            while not (observation := env.observe()).done:
-                result = env.review(policy.select(observation))
+            while not observation.done:
+                result = environment.review(policy.select(observation))
                 policy.update(result)
-                records.append(
-                    {
-                        "strategy": policy.name,
-                        "budget": budget,
-                        **result.to_record(),
-                        "q_value": getattr(policy, "last_q_value", None),
-                    }
-                )
-
-            summaries.append(
-                {
+                records.append({
                     "strategy": policy.name,
                     "budget": budget,
-                    "findings": sum(r["label"] for r in records),
-                    "reviewed_patterns": len({r["pattern"] for r in records}),
-                }
-            )
+                    **result.to_record(),
+                    "q_value": getattr(policy, "last_q_value", None),
+                })
+                observation = environment.observe()
+
+            summaries.append({
+                "strategy": policy.name,
+                "budget": budget,
+                "findings": sum(r["label"] for r in records),
+                "reviewed_patterns": len({r["pattern"] for r in records}),
+            })
             traces.extend(records)
 
-    write_csv(out / "evaluation_summary.csv", summaries)
-    write_csv(out / "evaluation_trace.csv", traces)
+    write_csv(out_dir / "evaluation_summary.csv", summaries)
+    write_csv(out_dir / "evaluation_trace.csv", traces)
 
     return summaries
 
@@ -268,12 +330,19 @@ def evaluate(project_dir, seed=42):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=["train", "evaluate"])
-    parser.add_argument("--project-dir", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument(
+        "--project-dir", type=Path, default=Path(__file__).resolve().parent
+    )
     parser.add_argument("--episodes", type=int, default=200)
     args = parser.parse_args()
 
     if args.stage == "train":
-        print(json.dumps(train(args.project_dir, TrainConfig(episodes=args.episodes)), indent=2))
+        config = TrainConfig(episodes=args.episodes)
+        metadata = train(args.project_dir, config)
+        print(json.dumps(metadata, indent=2))
     else:
         for row in evaluate(args.project_dir):
-            print(row)
+            print(
+                f"{row['strategy']}: budget = {row['budget']}, "
+                f"findings = {row['findings']}"
+            )

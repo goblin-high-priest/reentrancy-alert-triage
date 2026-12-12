@@ -42,20 +42,35 @@ def rows():
 
 def test_group_partitions_are_disjoint_label_blind_and_reproducible():
     data = rows()
-    changed = [{**r, "true_positive": str(1 - int(r["true_positive"]))} for r in data]
+    changed = [
+        {**r, "true_positive": str(1 - int(r["true_positive"]))} for r in data
+    ]
 
-    for split in [lambda x: inner_split(x, TrainConfig()), lambda x: episode_partition(x, 12)]:
+    for split in [
+        lambda x: inner_split(x, TrainConfig()),
+        lambda x: episode_partition(x, 12),
+    ]:
         support, query = split(data)
         flipped_support, flipped_query = split(changed)
-        assert {r["code_group"] for r in support}.isdisjoint(r["code_group"] for r in query)
-        assert [r["address"] for r in support] == [r["address"] for r in flipped_support]
-        assert [r["address"] for r in query] == [r["address"] for r in flipped_query]
+        assert {r["code_group"] for r in support}.isdisjoint(
+            r["code_group"] for r in query
+        )
+        assert (
+            [r["address"] for r in support]
+            == [r["address"] for r in flipped_support]
+        )
+        assert (
+            [r["address"] for r in query]
+            == [r["address"] for r in flipped_query]
+        )
         assert len(support) + len(query) == len(data)
 
 
 def test_state_hides_query_labels_until_selected_and_encodes_budget():
     data = rows()[:3]
-    flipped = [{**r, "true_positive": str(1 - int(r["true_positive"]))} for r in data]
+    flipped = [
+        {**r, "true_positive": str(1 - int(r["true_positive"]))} for r in data
+    ]
     env = environment_from_rows(data, 2)
     tracker = StateTracker({A: (2, 3)})
     state = tracker.encode(env.observe())
@@ -73,7 +88,9 @@ def test_state_hides_query_labels_until_selected_and_encodes_budget():
 
 
 def test_invalid_actions_masked_in_selection_and_bellman_target():
-    state = StateTracker({}).encode(environment_from_rows(rows()[:3], 2).observe())
+    state = StateTracker({}).encode(
+        environment_from_rows(rows()[:3], 2).observe()
+    )
 
     class Scores(torch.nn.Module):
         def forward(self, x):
@@ -85,23 +102,32 @@ def test_invalid_actions_masked_in_selection_and_bellman_target():
 
     action, value = choose_action(Scores(), state, random.Random(42))
     assert action == PATTERN_INDEX[B] and value == 2.0
-    next_states = torch.from_numpy(np.stack([state, state, np.zeros_like(state)]))
+    next_states = torch.from_numpy(
+        np.stack([state, state, np.zeros_like(state)])
+    )
     values = Scores()(next_states)
-    bootstrap = masked_bootstrap(values, next_states, torch.tensor([False, True, False]))
+    bootstrap = masked_bootstrap(
+        values, next_states, torch.tensor([False, True, False])
+    )
     torch.testing.assert_close(bootstrap, torch.tensor([2.0, 0.0, 0.0]))
 
     for _ in range(10):
-        action, _ = choose_action(Scores(), state, random.Random(_), epsilon=1.0)
+        action, _ = choose_action(
+            Scores(), state, random.Random(_), epsilon=1.0
+        )
         assert action in (PATTERN_INDEX[A], PATTERN_INDEX[B])
 
 
 def test_replay_copies_states_and_optimizer_changes_online_only():
     torch.manual_seed(1)
-    online, replay = QNetwork(), ReplayBuffer(2)
+    online = QNetwork()
+    replay = ReplayBuffer(2)
     target = copy.deepcopy(online)
     frozen = copy.deepcopy(target.state_dict())
     before = copy.deepcopy(online.state_dict())
-    state = StateTracker({}).encode(environment_from_rows(rows()[:3], 2).observe())
+    state = StateTracker({}).encode(
+        environment_from_rows(rows()[:3], 2).observe()
+    )
     replay.add(state, PATTERN_INDEX[A], 1, state, True)
     state[:] = 0
     assert replay.items[0][0][:, 3].sum() > 0
@@ -112,7 +138,9 @@ def test_replay_copies_states_and_optimizer_changes_online_only():
         replay.sample(1, random.Random(1)),
     )
     assert np.isfinite(loss)
-    assert any(not torch.equal(before[k], online.state_dict()[k]) for k in before)
+    assert any(
+        not torch.equal(before[k], online.state_dict()[k]) for k in before
+    )
     assert all(torch.equal(frozen[k], target.state_dict()[k]) for k in frozen)
 
 
@@ -136,7 +164,12 @@ def test_evaluation_updates_state_without_training_network():
 def test_training_end_to_end_needs_no_outer_evaluation_files(tmp_path):
     root = Path(__file__).resolve().parents[1]
 
-    for name in ["dqn.py", "run_dqn.py", "review_environment.py", "strategies.py"]:
+    for name in [
+        "dqn.py",
+        "run_dqn.py",
+        "review_environment.py",
+        "strategies.py",
+    ]:
         shutil.copyfile(root / name, tmp_path / name)
 
     processed = tmp_path / "data/processed"
@@ -149,7 +182,9 @@ def test_training_end_to_end_needs_no_outer_evaluation_files(tmp_path):
         writer.writeheader()
 
         for r in rows():
-            writer.writerow({**r, **dict(zip(SCANNERS, r["pattern"].split("|")))})
+            writer.writerow(
+                {**r, **dict(zip(SCANNERS, r["pattern"].split("|")))}
+            )
 
     config = TrainConfig(
         episodes=2,

@@ -1,4 +1,7 @@
-"""Review-order strategies. Each one sees only the observation, never hidden labels."""
+"""Review-order strategies.
+
+Each strategy sees only the observation, never hidden labels.
+"""
 
 import csv
 import math
@@ -6,9 +9,8 @@ from pathlib import Path
 import random
 
 
+# Uniform over remaining contracts, not over scanner patterns
 class RandomStrategy:
-    """Uniform over remaining contracts, not over scanner patterns."""
-
     name = "random"
 
     def __init__(self, seed=42):
@@ -22,8 +24,8 @@ class RandomStrategy:
         pass
 
 
+# (positives, negatives) for each scanner pattern
 def counts_from_rows(rows):
-    """(positives, negatives) for each scanner pattern."""
     counts = {}
 
     for row in rows:
@@ -35,31 +37,31 @@ def counts_from_rows(rows):
     return counts
 
 
+# Pattern counts from the history labels; evaluation labels are never read
 def load_history_counts(processed_dir):
-    """Pattern counts from the history labels; evaluation labels are never read."""
-
     with (Path(processed_dir) / "history.csv").open(newline="") as f:
         return counts_from_rows(csv.DictReader(f))
 
 
+# Rank patterns by the history-only Beta posterior mean and never update.
+# Ties between patterns, and the contract within the chosen pattern, are
+# broken uniformly.
 class StaticStrategy:
-    """Rank patterns by the history-only Beta posterior mean and never update.
-
-    Ties between patterns, and the contract within the chosen pattern, are broken uniformly.
-    """
-
     name = "static"
 
     def __init__(self, history_counts, seed=42, alpha=1.0, beta=1.0):
-        self.alpha, self.beta, self.seed = float(alpha), float(beta), seed
+        self.alpha = float(alpha)
+        self.beta = float(beta)
+        self.seed = seed
         self._history_counts = dict(history_counts)
         self._counts = dict(history_counts)
         self._rng = random.Random(seed)
 
     def initial_score(self, pattern):
         positives, negatives = self._history_counts.get(pattern, (0, 0))
+        total = self.alpha + self.beta + positives + negatives
 
-        return (self.alpha + positives) / (self.alpha + self.beta + positives + negatives)
+        return (self.alpha + positives) / total
 
     def posterior_parameters(self, pattern):
         positives, negatives = self._counts.get(pattern, (0, 0))
@@ -77,31 +79,35 @@ class StaticStrategy:
         scores = {p: scoring(p) for p in patterns}
         best = max(scores.values())
 
-        return tuple(p for p in patterns if math.isclose(scores[p], best, rel_tol=1e-12))
+        return tuple(
+            p for p in patterns if math.isclose(scores[p], best, rel_tol=1e-12)
+        )
 
     def select(self, observation):
         pattern = self._rng.choice(self.best_patterns(observation))
-        available = sorted(c.address for c in observation.candidates if c.pattern == pattern)
+        addresses = sorted(
+            c.address for c in observation.candidates if c.pattern == pattern
+        )
 
-        return self._rng.choice(available)
+        return self._rng.choice(addresses)
 
     def update(self, result):
         pass
 
 
+# Same start as static, but update the reviewed pattern after every review
 class GreedyStrategy(StaticStrategy):
-    """Same start as static, but update the reviewed pattern after every review."""
-
     name = "greedy"
 
     def update(self, result):
         positives, negatives = self._counts.get(result.pattern, (0, 0))
-        self._counts[result.pattern] = (positives + result.label, negatives + 1 - result.label)
+        positives += result.label
+        negatives += 1 - result.label
+        self._counts[result.pattern] = (positives, negatives)
 
 
+# Draw once from each pattern's Beta posterior and review the largest draw
 class ThompsonStrategy(GreedyStrategy):
-    """Draw once from each pattern's Beta posterior and review the largest draw."""
-
     name = "thompson"
 
     def __init__(self, history_counts, seed=42, alpha=1.0, beta=1.0):
@@ -110,10 +116,19 @@ class ThompsonStrategy(GreedyStrategy):
 
     def select(self, observation):
         patterns = sorted({c.pattern for c in observation.candidates})
-        draws = {p: self._rng.betavariate(*self.posterior_parameters(p)) for p in patterns}
-        self.last_draws = draws
-        maximum = max(draws.values())
-        pattern = self._rng.choice([p for p in patterns if draws[p] == maximum])
-        available = sorted(c.address for c in observation.candidates if c.pattern == pattern)
+        draws = {}
 
-        return self._rng.choice(available)
+        for p in patterns:
+            draws[p] = self._rng.betavariate(*self.posterior_parameters(p))
+
+        self.last_draws = draws
+
+        # Pick a pattern with the largest draw, then a contract inside it
+        maximum = max(draws.values())
+        best = [p for p in patterns if draws[p] == maximum]
+        pattern = self._rng.choice(best)
+        addresses = sorted(
+            c.address for c in observation.candidates if c.pattern == pattern
+        )
+
+        return self._rng.choice(addresses)
