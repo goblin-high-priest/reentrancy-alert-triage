@@ -38,49 +38,47 @@ Within $B \in \{25, 50, 100\}$ reviews, which review order finds the most positi
 
 \section{Data}
 
-ReentrancyStudy-Data~[2] (pinned commit \texttt{e3e089c}) holds 139,424 verified contracts with the outputs of six scanners (Oyente, Mythril, Securify~1 and~2, Smartian, Sailfish), each coded \pat{1} (alert), \pat{0} (no alert) or \pat{N/A} (failed or timed out). We use the 21,212 flagged contracts and the current 46 labels (the paper reports 34; 12 labels changed later). The six-value combination is a contract's \emph{scanner pattern}; there are 212. Agreement between tools matters: contracts flagged by one tool are 0.04\% positive, those flagged by two or more are 2.24\%. To limit leakage from reused templates, contracts are grouped by comment-free token hashing and MinHash near-duplicate detection (5-token shingles, Jaccard $\geq 0.90$), giving 9,970 code groups. A label-blind 30\% of groups (seed 42) forms the evaluation set: 7,255 contracts with 8 positives, against 13,957 history contracts with 38 positives. Twelve evaluation patterns never occur in history.
+ReentrancyStudy-Data~[2] (pinned commit \texttt{e3e089c}) holds 139,424 verified contracts with the outputs of six scanners (Oyente, Mythril, Securify~1 and~2, Smartian, Sailfish), each coded \pat{1} (alert), \pat{0} (no alert) or \pat{N/A} (failed or timed out). We use the 21,212 flagged contracts and the current 46 labels (the paper reports 34; 12 labels changed later). The six-value combination is a contract's \emph{scanner pattern}; there are 212. To limit leakage from reused templates, contracts are grouped by comment-free token hashing and MinHash near-duplicate detection (5-token shingles, Jaccard $\geq 0.90$), giving 9,970 code groups. A label-blind 30\% of groups (seed 42) forms the evaluation set: 7,255 contracts with 8 positives, against 13,957 history contracts with 38 positives. Twelve evaluation patterns never occur in history.
 
 \section{Modeling Methodology}
 
-A simulator holds the evaluation labels and reveals one per review; strategies see only addresses, scanner patterns, past reviews and the remaining budget. \textbf{Random} picks uniformly. Three \textbf{pattern models} give each pattern a Beta(1,1) prior on its positive rate, updated with history counts: \textbf{Static} ranks patterns by the history posterior mean and never updates; \textbf{Greedy} also updates after every review; \textbf{Thompson sampling} (TS)~[3] draws from each posterior and reviews the pattern with the largest draw. A \textbf{DQN}~[4] scores each of 665 possible patterns from posterior statistics, remaining size, budget fraction and a one-hot code (3,905 parameters). \textbf{L2 logistic regression} and \textbf{XGBoost}~[5] rank patterns from 18 one-hot scanner features and do not update. Learned models are tuned on an inner code-group split of history (11,394 / 2,563 contracts, 36 / 2 positives), so none sees evaluation labels; 60 automated tests check label isolation, budgets and reproducibility.
+A simulator holds the evaluation labels and reveals one per review; strategies see only addresses, scanner patterns, past reviews and the remaining budget. \textbf{Random} picks uniformly. Three \textbf{pattern models} give each pattern a Beta(1,1) prior on its positive rate, updated with history counts: \textbf{Static} ranks patterns by the history posterior mean and never updates; \textbf{Greedy} also updates after every review; \textbf{Thompson sampling} (TS)~[3] draws from each posterior and reviews the pattern with the largest draw. A \textbf{DQN}~[4] scores each of 665 possible patterns from posterior statistics, remaining size, budget fraction and a one-hot code (3,905 parameters). \textbf{L2 logistic regression} and \textbf{XGBoost}~[5] rank patterns from 18 one-hot scanner features and do not update. Learned models are tuned on an inner code-group split of history (11,394 / 2,563 contracts, 36 / 2 positives), so none sees evaluation labels; 40 automated tests check label isolation, budgets and reproducibility.
 
 \section{Evaluation and Analysis}
 
-Each strategy runs on the same evaluation pool with 100 pre-fixed selection seeds per budget (2,100 runs); random selection has expectation $8B/7{,}255$ (0.11 at $B = 100$). The seeds vary selection randomness only, on one fixed split with fixed models. All numbers were recomputed from saved traces and reproduced in a second environment. Two post hoc analyses describe the benchmark rather than select a method: a \textbf{near-clone decomposition} (three evaluation positives have a history positive at Jaccard 0.79--0.84, just under the grouping threshold) and a \textbf{prior sensitivity} check under base-rate priors $\mathrm{Beta}(n_0 p_0, n_0(1-p_0))$, $p_0 = 38/13{,}957 = 0.27\%$, $n_0 \in \{2, 20\}$.
+Each strategy runs on the same evaluation pool with 100 pre-fixed selection seeds per budget (2,100 runs); random selection has expectation $8B/7{,}255$ (0.11 at $B = 100$). The seeds vary selection randomness only, on one fixed split with fixed models. All numbers were recomputed from saved traces and reproduced in a second environment. Two post hoc analyses describe the benchmark, not select a method: a \textbf{near-clone decomposition} (three evaluation positives have a history positive at Jaccard 0.79--0.84, just under the grouping threshold) and a \textbf{prior sensitivity} check under base-rate priors $\mathrm{Beta}(n_0 p_0, n_0(1-p_0))$, $p_0 = 38/13{,}957 = 0.27\%$, $n_0 \in \{2, 20\}$.
 
 \section{Results and Conclusions}
 
 \begin{table}[h]
 \centering
-\caption{Mean positives found over 100 seeds (8 exist). The last two columns are post hoc, at $B = 100$.}
+\caption{Mean (SD) positives found over 100 selection seeds on one split (8 exist). Post hoc, at $B = 100$: positives other than the 3 near-clones, counted in the same runs (no re-run), and a base-rate prior.}
 \label{tab:main}
 \small
 \begin{tabular}{lccccc}
 \toprule
-Strategy & $B=25$ & $B=50$ & $B=100$ & Excl.\ near-clones & Base-rate prior ($n_0=20$) \\
+Strategy & $B=25$ & $B=50$ & $B=100$ & Other 5 & Base rate, $n_0{=}20$ \\
 \midrule
-Random            & 0.00 & 0.01 & 0.05 & 0.03 & -- \\
-Static            & 3.26 & \textbf{6.00} & \textbf{6.00} & \textbf{4.00} & 2.00 \\
-Greedy            & 4.03 & 5.34 & 5.75 & 3.75 & 2.00 \\
-Thompson sampling & 3.07 & 5.32 & 5.83 & 3.65 & \textbf{4.41} \\
-DQN               & \textbf{5.00} & 5.00 & \textbf{6.00} & 3.00 & -- \\
-L2 logistic reg.  & 4.00 & 4.00 & \textbf{6.00} & 3.00 & -- \\
-XGBoost           & 4.00 & 4.00 & 5.07 & 2.07 & -- \\
+Random            & 0.00 (0.00) & 0.01 (0.10) & 0.05 (0.22) & 0.03 & -- \\
+Static            & 3.26 (0.46) & \textbf{6.00} (0.00) & \textbf{6.00} (0.00) & \textbf{4.00} & 2.00 (0.00) \\
+Greedy            & 4.03 (0.67) & 5.34 (0.48) & 5.75 (0.44) & 3.75 & 2.00 (0.00) \\
+Thompson sampling & 3.07 (1.01) & 5.32 (0.57) & 5.83 (0.57) & 3.65 & \textbf{4.41} (0.93) \\
+DQN               & \textbf{5.00} (0.00) & 5.00 (0.00) & \textbf{6.00} (0.00) & 3.00 & -- \\
+L2 logistic reg.  & 4.00 (0.00) & 4.00 (0.00) & \textbf{6.00} (0.00) & 3.00 & -- \\
+XGBoost           & 4.00 (0.00) & 4.00 (0.00) & 5.07 (0.26) & 2.07 & -- \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Every non-random method finds 3--5 of the 8 positives within 25 reviews and 5--6 within 100; random finds 0.05 (Table~\ref{tab:main}).
+\textbf{Feedback (RQ1).} Greedy beats static at $B = 25$ (Table~\ref{tab:main}; 4.03 vs 3.26; 67 paired wins, 8 losses) by moving to untried rare patterns after a negative, but falls behind at 50 and 100 (66 and 25 paired losses, no wins): one or two negatives can bury a rare pattern even when a positive sits deeper in it. On this split and with the default prior, greedy updating beats static ranking only at $B = 25$.
 
-\textbf{Feedback (RQ1).} Greedy beats static at $B = 25$ (4.03 vs 3.26; 67 paired wins, 8 losses) by moving to untried rare patterns after a negative, but falls behind at 50 and 100: one or two negatives can bury a rare pattern even when a positive sits deeper in it. Feedback helps only in the short run.
+\textbf{Exploration (RQ2).} Under Beta(1,1), TS does not beat static on average at any budget. Static never explores in response to feedback, but Beta(1,1) gives patterns with little history high initial estimates (0.5 if unseen, 0.33 after one negative, against a 0.27\% base rate), so its fixed ranking reviews some rare patterns first. Under base-rate priors, static and greedy find exactly 2 positives at every budget, while TS finds 3.98 ($n_0 = 2$) and 4.41 ($n_0 = 20$) at $B = 100$. Its lead grows from 0.3--0.4 at $B = 25$ to 2.0--2.4 at $B = 100$, which supports the hypothesis only conditionally: on this split, exploration added findings when the prior did not already rank rare patterns first.
 
-\textbf{Exploration (RQ2).} Under Beta(1,1), TS does not beat static on average at any budget, because the prior already explores: a pattern unseen in history starts at 0.5 and one with a single negative at 0.33, far above the 0.27\% base rate, so static reviews rare patterns first. Under base-rate priors, static and greedy find exactly 2 positives at every budget, spending the rest of the budget on patterns that had history positives, while TS finds 3.98 ($n_0 = 2$) and 4.41 ($n_0 = 20$) at $B = 100$. Its lead grows from 0.3--0.4 at $B = 25$ to 2.0--2.4 at $B = 100$, which supports the hypothesis with a condition: exploration pays when the prior does not already explore.
+\textbf{Learned policies (RQ3).} The DQN finds 5 positives at $B = 25$ in every run (99 paired wins over static). But the learned methods find all three near-clone positives in every run; counting only the other five positives in the same runs (not a re-run, so near-clone feedback still shaped later choices), static, greedy and TS lead at $B = 100$. Model selection had no signal either: every DQN checkpoint and hyperparameter candidate scored exactly 1.0 validation finding, so the tie rule decided. We find no evidence that learned policies beat the pattern models beyond near-duplicates of history code.
 
-\textbf{Learned policies (RQ3).} The DQN finds 5 positives at $B = 25$ in every run (99 paired wins over static). But the learned methods find all three near-clone positives in every run; without them, static, greedy and TS lead at $B = 100$. Model selection had no signal either: every DQN checkpoint and hyperparameter candidate scored exactly 1.0 validation finding, so the tie rule decided. We find no evidence that learned policies beat the pattern models beyond near-duplicates of history code.
+\textbf{Limitations.} One split with 8 evaluation positives, inspected during development; the seeds and SDs do not capture variation across data; labels are author judgments, not verified exploits; the suggested reentrancy demo was not built.
 
-\textbf{Limitations.} One split with 8 evaluation positives, inspected during development; the seeds do not capture variation across data; labels are author judgments, not verified exploits; the suggested reentrancy demo was not built.
-
-\textbf{Conclusion.} Ranking alerts by scanner pattern turns 0.11 expected positives in 100 random reviews into 5 to 6 of 8. An analyst should prioritize contracts that several tools flag and patterns the tools rarely produce, and pair a calibrated prior with an explicit exploration rule such as Thompson sampling. Next steps: several pre-registered splits, a stricter grouping threshold and source-code features.
+\textbf{Conclusion.} On this split, ranking by scanner pattern turned 0.11 expected positives in 100 random reviews into 5--6 of 8, some from patterns rare in history. The value of exploration depended on the prior: TS added about 2 findings over static under base-rate priors but none under Beta(1,1). One split with 8 positives cannot single out a best method. Next steps: several pre-registered splits, a stricter grouping threshold and source-code features.
 
 \vspace{2pt}
 {\footnotesize
