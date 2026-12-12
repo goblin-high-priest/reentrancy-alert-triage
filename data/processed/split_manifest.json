@@ -1,6 +1,4 @@
 {
-  "dataset_commit": "e3e089c4d119ac4de1398345c525f06dc4f2ef96",
-  "csv_sha256": "42c3b98ccd77f51dbb561ab7178425ea69e10abbfe10a8dad3133bbb018e0073",
   "config": {
     "shingle_size": 5,
     "similarity_threshold": 0.9,
@@ -10,17 +8,9 @@
     "evaluation_group_fraction": 0.3,
     "split_seed": 42
   },
-  "split_method": "GroupShuffleSplit; 30% of groups, not necessarily 30% of rows",
-  "label_stratified": false,
-  "seed_selected_using_labels": false,
   "mixed_label_code_groups": 3,
   "evaluation_patterns_unseen_in_history": 12,
   "evaluation_contracts_in_unseen_patterns": 17,
-  "budgets_feasible": {
-    "25": true,
-    "50": true,
-    "100": true
-  },
   "summary": [
     {
       "split": "all",
@@ -52,19 +42,5 @@
       "positive_code_groups": 7,
       "positive_rate": 0.0011026878015161956
     }
-  ],
-  "status": "One fixed data-preparation split; repeated strategy experiments have not run.",
-  "warnings": [
-    "Label file separation is an API boundary, not access-control security. The simulator must hide unrevealed labels.",
-    "Keep mixed-label groups intact. Do not relabel or discard them to improve results.",
-    "No validation split exists yet. Any tuning needs a group-aware split inside history, not the evaluation set.",
-    "Physical raw-source annotations and source audit counts must never become strategy inputs."
-  ],
-  "output_checksums": {
-    "history.csv": "f0e3ea59b765c0a8078358ea07cd7b9bcb1d96c386c78f02bd5270d58a7dccc2",
-    "evaluation_features.csv": "8e9b1624d40984899fc5bb1ec86431fad88685af469740286df9e3cb87d079df",
-    "evaluation_labels.csv": "555a551e673ff54972e1e4cd5768b6015aebc1a88bb46e61da5fd039d497f425",
-    "split_assignments.csv": "64b0be7499df577976b37c0650c4705584f3a011568e79f4e6b7604427e6b6e6",
-    "split_summary.csv": "5f085455999181823e3118582a9314ae760a56336e29d4582f30fac5651f0a4e"
-  }
+  ]
 }

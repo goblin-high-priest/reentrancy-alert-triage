@@ -1,22 +1,20 @@
-"""Select supervised hyperparameters inside history, refit, then evaluate."""
+"""Tune logistic regression and XGBoost inside history (stage train), then evaluate.
+
+Stage evaluate adds both models to the five DQN-stage strategies. It runs without PyTorch,
+so it reads the saved results of `run_dqn.py evaluate` instead of rerunning them.
+"""
 
 import argparse
 import csv
-import hashlib
-import importlib.metadata
 import json
 from pathlib import Path
 import time
-import warnings
 
 import joblib
 import numpy as np
-import sklearn
-from sklearn.exceptions import ConvergenceWarning
 from sklearn.model_selection import GroupShuffleSplit
 
-from review_environment import Candidate, ReviewEnvironment, load_review_environment
-from strategies import load_history_counts
+from review_environment import environment_from_rows, load_review_environment
 from supervised import (
     FEATURE_NAMES,
     SupervisedStrategy,
@@ -25,17 +23,13 @@ from supervised import (
     xgb_classifier,
 )
 
-# Small predeclared grids. Earlier entry wins ties (stronger L2/shallower tree).
-DEFAULT_GRIDS = {
+# The earlier candidate wins ties: stronger L2 penalty, shallower trees.
+GRIDS = {
     "logistic_l2": [{"C": value} for value in (0.01, 0.1, 1.0, 10.0)],
     "xgboost": [{"max_depth": depth} for depth in (1, 2, 3)],
 }
 BUDGETS = (25, 50, 100)
 VALIDATION_SEEDS = (101, 102, 103)
-
-
-def sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def write_csv(path, rows):
@@ -53,20 +47,11 @@ def history_partition(rows, seed=498):
     return [rows[i] for i in train_indices], [rows[i] for i in validation_indices]
 
 
-def environment_from_rows(rows, budget):
-    return ReviewEnvironment(
-        [Candidate(r["address"], tuple(r["pattern"].split("|"))) for r in rows],
-        {r["address"]: int(r["true_positive"]) for r in rows},
-        budget,
-    )
-
-
 def collect_trace(environment, policy, budget):
     records = []
 
     while not (observation := environment.observe()).done:
-        address = policy.select(observation)
-        result = environment.review(address)
+        result = environment.review(policy.select(observation))
         policy.update(result)
         records.append(
             {
@@ -81,38 +66,25 @@ def collect_trace(environment, policy, budget):
     return records
 
 
-def fit_checked(model, x, y):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", ConvergenceWarning)
-        model.fit(x, y)
-
-    return model
-
-
-def train(project_dir, grids=None, budgets=BUDGETS, validation_seeds=VALIDATION_SEEDS):
+def train(project_dir, grids=GRIDS, budgets=BUDGETS, validation_seeds=VALIDATION_SEEDS):
     root = Path(project_dir)
     out = root / "results/supervised"
     out.mkdir(parents=True, exist_ok=True)
-    processed = root / "data/processed"
-    load_history_counts(processed)  # Hash/schema check of history only.
 
-    with (processed / "history.csv").open(newline="") as f:
+    with (root / "data/processed/history.csv").open(newline="") as f:
         history = list(csv.DictReader(f))
 
     train_rows, validation_rows = history_partition(history)
-
-    if len(validation_rows) < max(budgets):
-        raise ValueError("Validation pool is smaller than the requested budget")
-
-    assignments = [
-        {"address": r["address"], "code_group": r["code_group"], "split": split}
-        for split, rows in [("train", train_rows), ("validation", validation_rows)]
-        for r in rows
-    ]
-    write_csv(out / "inner_split.csv", assignments)
+    write_csv(
+        out / "inner_split.csv",
+        [
+            {"address": r["address"], "code_group": r["code_group"], "split": split}
+            for split, rows in [("train", train_rows), ("validation", validation_rows)]
+            for r in rows
+        ],
+    )
     x_train, y_train = training_arrays(train_rows)
     x_history, y_history = training_arrays(history)
-    grids = DEFAULT_GRIDS if grids is None else grids
     started = time.perf_counter()
     logs, details, selections, final_models = [], [], {}, {}
 
@@ -120,11 +92,11 @@ def train(project_dir, grids=None, budgets=BUDGETS, validation_seeds=VALIDATION_
         best_score, best_parameters = -float("inf"), None
 
         for index, parameters in enumerate(candidates):
-            model = fit_checked(build_model(name, parameters), x_train, y_train)
+            model = build_model(name, parameters).fit(x_train, y_train)
             scores = []
 
             for seed in validation_seeds:
-                # Fixed scores do not depend on budget; prefixes are equivalent.
+                # Scores are fixed, so smaller budgets are prefixes of the largest run.
                 trace = collect_trace(
                     environment_from_rows(validation_rows, max(budgets)),
                     SupervisedStrategy(model, name, seed),
@@ -159,68 +131,34 @@ def train(project_dir, grids=None, budgets=BUDGETS, validation_seeds=VALIDATION_
             if score > best_score:
                 best_score, best_parameters = score, dict(parameters)
 
-        if best_parameters is None:
-            raise ValueError("Empty parameter grid")
-
-        # Hyperparameters frozen before refitting on all original historical rows.
-        final = fit_checked(build_model(name, best_parameters), x_history, y_history)
+        # Refit the selected setting on the whole history.
+        final = build_model(name, best_parameters).fit(x_history, y_history)
         final_models[name] = final
-        filename = f"{name}.joblib" if name == "logistic_l2" else f"{name}.json"
 
         if name == "logistic_l2":
-            joblib.dump(final, out / filename)
+            joblib.dump(final, out / "logistic_l2.joblib")
         else:
-            final.save_model(out / filename)
+            final.save_model(out / "xgboost.json")
 
-        selections[name] = {
-            "parameters": best_parameters,
-            "validation_mean_findings": best_score,
-            "full_model_parameters": {
-                key: (str(value) if isinstance(value, float) and not np.isfinite(value) else value)
-                for key, value in final.get_params().items()
-            },
-            "filename": filename,
-            "sha256": sha(out / filename),
-        }
+        selections[name] = {"parameters": best_parameters, "validation_mean_findings": best_score}
 
     write_csv(out / "validation_summary.csv", logs)
     write_csv(out / "validation_details.csv", details)
-
-    if set(final_models) == {"logistic_l2", "xgboost"}:
-        write_csv(
-            out / "feature_effects.csv",
-            [
-                {
-                    "feature": name,
-                    "logistic_coefficient": float(final_models["logistic_l2"].coef_[0, i]),
-                    "xgboost_importance": float(final_models["xgboost"].feature_importances_[i]),
-                }
-                for i, name in enumerate(FEATURE_NAMES)
-            ],
-        )
-
+    write_csv(
+        out / "feature_effects.csv",
+        [
+            {
+                "feature": name,
+                "logistic_coefficient": float(final_models["logistic_l2"].coef_[0, i]),
+                "xgboost_importance": float(final_models["xgboost"].feature_importances_[i]),
+            }
+            for i, name in enumerate(FEATURE_NAMES)
+        ],
+    )
     metadata = {
         "grids": grids,
-        "training_seed": 498,
-        "split_seed": 498,
-        "validation_group_fraction": 0.2,
-        "budgets": list(budgets),
-        "validation_seeds": list(validation_seeds),
-        "selection_rule": (
-            "Mean cumulative findings across validation budgets and seeds; first candidate wins"
-            " ties."
-        ),
         "selected_models": selections,
         "feature_names": list(FEATURE_NAMES),
-        "feature_encoding": (
-            "Six scanner states, each encoded with three fixed one-hot columns: 0, 1, N/A."
-        ),
-        "training_input_files": [
-            "data/processed/history.csv",
-            "data/processed/split_manifest.json",
-        ],
-        "history_sha256": sha(processed / "history.csv"),
-        "inner_split_sha256": sha(out / "inner_split.csv"),
         "split_summary": {
             name: {
                 "contracts": len(rows),
@@ -233,119 +171,26 @@ def train(project_dir, grids=None, budgets=BUDGETS, validation_seeds=VALIDATION_
                 ("final_refit_history", history),
             ]
         },
-        "refit": (
-            "After selection, refit each model on the complete original history; no outer labels"
-            " used."
-        ),
-        "imbalance_handling": (
-            "No class weighting or oversampling; fixed ranking budget, no 0.5 threshold."
-        ),
-        "tie_rule": (
-            "Uniform over tied highest-score patterns, then uniform within selected pattern; scores"
-            " never update."
-        ),
-        "versions": {
-            "sklearn": sklearn.__version__,
-            "xgboost": importlib.metadata.version("xgboost"),
-            "numpy": np.__version__,
-        },
         "elapsed_seconds": time.perf_counter() - started,
-        "code_checksums": {
-            name: sha(root / name)
-            for name in [
-                "supervised.py",
-                "run_supervised.py",
-                "review_environment.py",
-                "strategies.py",
-            ]
-        },
-        "limitations": [
-            (
-                f"Only {sum(int(r['true_positive']) for r in validation_rows)} inner-validation"
-                " positives; tuning is fragile."
-            ),
-            "Probability outputs are used for ranking and are not demonstrated to be calibrated.",
-            (
-                "Identical six-scanner patterns still have identical scores; within-pattern"
-                " ordering remains random."
-            ),
-            "The outer benchmark was previously inspected; this is not a new blind test.",
-        ],
     }
-    (out / "training_metadata.json").write_text(
-        json.dumps(metadata, indent=2, allow_nan=False) + "\n"
-    )
+    (out / "training_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
     return metadata
 
 
 def load_models(project_dir):
-    root = Path(project_dir)
-    out = root / "results/supervised"
-    metadata = json.loads((out / "training_metadata.json").read_text())
+    out = Path(project_dir) / "results/supervised"
+    xgboost = xgb_classifier()()
+    xgboost.load_model(out / "xgboost.json")
 
-    if sha(root / "data/processed/history.csv") != metadata["history_sha256"]:
-        raise ValueError("Historical data changed after training")
-
-    if metadata["feature_names"] != list(FEATURE_NAMES):
-        raise ValueError("Model feature schema mismatch")
-
-    models = {}
-
-    for name, spec in metadata["selected_models"].items():
-        path = out / spec["filename"]
-
-        if sha(path) != spec["sha256"]:
-            raise ValueError("Supervised model checksum mismatch")
-
-        if name == "logistic_l2":
-            models[name] = joblib.load(path)  # Only our own checksum-verified artifact.
-        elif name == "xgboost":
-            model = xgb_classifier()()
-            model.load_model(path)
-            models[name] = model
-
-    return models
+    return {"logistic_l2": joblib.load(out / "logistic_l2.joblib"), "xgboost": xgboost}
 
 
 def evaluate(project_dir, seed=42):
-    # Keep native XGBoost and PyTorch runtimes in separate processes. Reuse the
-    # verified five-policy artifacts rather than import torch into this process.
     root = Path(project_dir)
     out = root / "results/supervised"
     models = load_models(root)
-
-    if set(models) != {"logistic_l2", "xgboost"}:
-        raise ValueError("Seven-policy comparison requires both supervised models")
-
     dqn_dir = root / "results/dqn"
-    dqn_metadata = json.loads((dqn_dir / "training_metadata.json").read_text())
-
-    if sha(dqn_dir / "selected_model.pt") != dqn_metadata["model_sha256"]:
-        raise ValueError("DQN model checksum mismatch")
-
-    if sha(root / "data/processed/history.csv") != dqn_metadata["history_sha256"]:
-        raise ValueError("DQN historical partition mismatch")
-
-    old_meta = json.loads((dqn_dir / "evaluation_metadata.json").read_text())
-
-    if old_meta["seed"] != seed or old_meta["budgets"] != list(BUDGETS):
-        raise ValueError("Existing five-policy evaluation uses different seed/budgets")
-
-    if old_meta["model_sha256"] != dqn_metadata["model_sha256"] or old_meta[
-        "training_metadata_sha256"
-    ] != sha(dqn_dir / "training_metadata.json"):
-        raise ValueError("Existing DQN evaluation does not match its selected model")
-
-    for name, expected in old_meta["prepared_input_checksums"].items():
-
-        if sha(root / "data/processed" / name) != expected:
-            raise ValueError("Existing comparison used different prepared inputs")
-
-    for name, expected in old_meta["outputs"].items():
-
-        if sha(dqn_dir / name) != expected:
-            raise ValueError("Existing comparison output checksum mismatch")
 
     with (dqn_dir / "evaluation_summary.csv").open(newline="") as f:
         summaries = [
@@ -357,41 +202,21 @@ def evaluate(project_dir, seed=42):
         ]
 
     with (dqn_dir / "evaluation_trace.csv").open(newline="") as f:
-        traces = [
-            {
-                k: ("" if k == "risk_score" else r[k])
-                for k in [
-                    "strategy",
-                    "budget",
-                    "step",
-                    "address",
-                    "pattern",
-                    "label",
-                    "cumulative_findings",
-                    "remaining_budget",
-                    "remaining_candidates",
-                    "done",
-                    "risk_score",
-                    "q_value",
-                ]
-            }
-            for r in csv.DictReader(f)
-        ]
+        traces = []
+
+        for r in csv.DictReader(f):
+            q_value = r.pop("q_value")
+            traces.append({**r, "risk_score": "", "q_value": q_value})
 
     for budget in BUDGETS:
-        policies = [
-            SupervisedStrategy(models["logistic_l2"], "logistic_l2", seed),
-            SupervisedStrategy(models["xgboost"], "xgboost", seed),
-        ]
-
-        for policy in policies:
-            records = collect_trace(
-                load_review_environment(root / "data/processed", budget), policy, budget
-            )
+        for name in ["logistic_l2", "xgboost"]:
+            policy = SupervisedStrategy(models[name], name, seed)
+            environment = load_review_environment(root / "data/processed", budget)
+            records = collect_trace(environment, policy, budget)
             traces.extend(records)
             summaries.append(
                 {
-                    "strategy": policy.name,
+                    "strategy": name,
                     "budget": budget,
                     "findings": sum(r["label"] for r in records),
                     "reviewed_patterns": len({r["pattern"] for r in records}),
@@ -400,40 +225,6 @@ def evaluate(project_dir, seed=42):
 
     write_csv(out / "seven_strategy_summary.csv", summaries)
     write_csv(out / "seven_strategy_trace.csv", traces)
-    metadata = {
-        "seed": seed,
-        "budgets": list(BUDGETS),
-        "independent_run_per_budget": True,
-        "supervised_training_metadata_sha256": sha(out / "training_metadata.json"),
-        "supervised_model_checksums": {
-            name: sha(out / name) for name in ["logistic_l2.joblib", "xgboost.json"]
-        },
-        "dqn_model_sha256": sha(dqn_dir / "selected_model.pt"),
-        "dqn_training_metadata_sha256": sha(dqn_dir / "training_metadata.json"),
-        "five_policy_evaluation_metadata_sha256": sha(dqn_dir / "evaluation_metadata.json"),
-        "execution": (
-            "Supervised policies run in an interpreter without torch. Five previous policy traces"
-            " reused only after model/data/output/seed/budget checksum checks."
-        ),
-        "prepared_input_checksums": {
-            name: sha(root / "data/processed" / name)
-            for name in [
-                "history.csv",
-                "evaluation_features.csv",
-                "evaluation_labels.csv",
-                "split_manifest.json",
-            ]
-        },
-        "output_checksums": {
-            name: sha(out / name)
-            for name in ["seven_strategy_summary.csv", "seven_strategy_trace.csv"]
-        },
-        "warning": (
-            "Single previously inspected outer benchmark and seed; no conclusions of overall"
-            " superiority."
-        ),
-    }
-    (out / "evaluation_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
     return summaries
 

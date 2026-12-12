@@ -6,7 +6,6 @@ Defaults: seed 42, Beta(1,1), the fixed code-group split. The 25- and 50-review 
 
 - `trace.csv`: 100 steps per strategy, with revealed labels, cumulative findings and selection diagnostics.
 - `summary.csv`: totals at 25/50/100 reviews.
-- `metadata.json`: versions, split, prior, seed, and input/output/code checksums.
 - `curve.png`: single-run curve made by the notebook; no confidence interval.
 
 At each step Thompson sampling draws one Beta sample for every available pattern, picks the largest, then picks a contract uniformly within that pattern. A positive updates alpha and a negative updates beta. `sampled_score` is the actual draw for that step; `score_before`/`score_after` are posterior means. Posterior parameters are stored in `posterior_alpha_before`/`posterior_beta_before`.

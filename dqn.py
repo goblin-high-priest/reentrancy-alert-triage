@@ -12,8 +12,8 @@ import numpy as np
 import torch
 from torch import nn
 
-from review_environment import Candidate, ReviewEnvironment
-from strategies import GreedyStrategy
+from review_environment import environment_from_rows
+from strategies import GreedyStrategy, counts_from_rows
 
 # All logically possible flagged patterns, declared without looking at test data.
 PATTERNS = tuple(p for p in itertools.product(("0", "1", "N/A"), repeat=6) if "1" in p)
@@ -22,37 +22,9 @@ N_ACTIONS = len(PATTERNS)  # 3**6 - 2**6 = 665
 STATE_FEATURES = 5
 
 
-def counts_from_rows(rows):
-    counts = {}
-
-    for row in rows:
-        pattern = tuple(row["pattern"].split("|"))
-        positive, negative = counts.get(pattern, (0, 0))
-        label = int(row["true_positive"])
-        counts[pattern] = (positive + label, negative + 1 - label)
-
-    return counts
-
-
-def make_environment(rows, budget):
-    return ReviewEnvironment(
-        [Candidate(r["address"], tuple(r["pattern"].split("|"))) for r in rows],
-        {r["address"]: int(r["true_positive"]) for r in rows},
-        budget,
-    )
-
-
 def episode_partition(rows, seed, query_fraction=0.5):
-    """Choose support/query by code group, without consulting labels."""
-
-    if not 0 < query_fraction < 1:
-        raise ValueError("query_fraction must be between 0 and 1")
-
+    """Split rows into support and query by code group, without looking at labels."""
     groups = sorted({r["code_group"] for r in rows})
-
-    if len(groups) < 2:
-        raise ValueError("At least two source groups are required")
-
     random.Random(seed).shuffle(groups)
     count = min(len(groups) - 1, max(1, round(len(groups) * query_fraction)))
     query_groups = set(groups[:count])
@@ -64,7 +36,7 @@ def episode_partition(rows, seed, query_fraction=0.5):
 
 
 class StateTracker:
-    """Encode only policy-visible information; label access occurs via update."""
+    """Encode what the policy may see; labels arrive only through update."""
 
     def __init__(self, history_counts, alpha=1.0, beta=1.0):
         self.posterior = GreedyStrategy(history_counts, alpha=alpha, beta=beta)
@@ -90,10 +62,9 @@ class StateTracker:
 
 
 class QNetwork(nn.Module):
-    """Shared MLP per pattern plus pooled global context; output Q(s,a).
+    """Shared MLP per pattern plus pooled context; outputs Q(s, a) for every pattern.
 
-    Shared weights can score patterns absent in training without allocating
-    an untrained output head for each unseen pattern. Q is not a probability.
+    Shared weights also score patterns never seen in training.
     """
 
     def __init__(self):
@@ -122,9 +93,6 @@ class QNetwork(nn.Module):
 
 def choose_action(network, state, rng, epsilon=0.0):
     valid = np.flatnonzero(state[:, 3] > 0)
-
-    if not len(valid):
-        raise RuntimeError("No available action")
 
     if rng.random() < epsilon:
         return int(rng.choice(valid)), None
@@ -198,10 +166,6 @@ class DQNStrategy:
         self.last_q_value = None
 
     def select(self, observation):
-
-        if observation.done:
-            raise RuntimeError("Review episode has ended")
-
         action, value = choose_action(self.network, self.tracker.encode(observation), self._rng)
         self.last_q_value = value
         pattern = PATTERNS[action]
@@ -210,12 +174,12 @@ class DQNStrategy:
         return self._rng.choice(addresses)
 
     def update(self, result):
-        # Evaluation updates observed state only, never network parameters.
+        # Evaluation updates the observed state only, never the network.
         self.tracker.update(result)
 
 
 def evaluate_episode(network, support, query, budget, seed):
-    env = make_environment(query, budget)
+    env = environment_from_rows(query, budget)
     policy = DQNStrategy(network, counts_from_rows(support), seed)
     trace = []
 

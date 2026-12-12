@@ -1,6 +1,5 @@
 """Figures for the IE 498 report, made from the saved results and the prior-sensitivity runs."""
 
-import json
 import numpy as np
 import pandas as pd
 import matplotlib

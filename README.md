@@ -92,7 +92,7 @@ the report discusses both.
 | `supervised.py`, `run_supervised.py` | Logistic regression and XGBoost, training and evaluation |
 | `run_demo.py`, `run_baselines.py` | Five-review demo; seed-42 pilot of the pattern strategies |
 | `run_repeated.py` | 100-seed experiment |
-| `tests/` | 60 automated tests |
+| `tests/` | 40 automated tests |
 | `data/processed/` | Prepared history and evaluation files (evaluation features and labels are stored apart) |
 | `data/provenance/` | Pinned dataset version, checksums, extraction script and label-version audit |
 | `results/` | Trained models, step-by-step traces and summaries; each folder has its own README |
@@ -168,8 +168,8 @@ Notes:
   Restore it with `git checkout -- data/provenance/download_manifest.json`.
 - If step 2 prints a different value, continue only if step 5 still prints `Data OK`.
   GitHub can re-compress its archives, which changes the archive hash without changing the files inside.
-- Do not edit the raw files. `prepare_data.py` checks the CSV's SHA-256
-  (`42c3b98ccd77f51dbb561ab7178425ea69e10abbfe10a8dad3133bbb018e0073`) and stops if it differs.
+- Do not edit the raw files. The CSV's SHA-256 is
+  `42c3b98ccd77f51dbb561ab7178425ea69e10abbfe10a8dad3133bbb018e0073`.
 - In the scanner columns, `N/A` is not `0`. With pandas, read the CSV with
   `dtype=str, keep_default_na=False`.
 - At this commit the CSV has 46 positive labels among flagged contracts. The paper PDF in
@@ -181,9 +181,8 @@ Notes:
 
 Run every command from the repository root with the `ie498` environment active. The
 prepared data, trained models and results are already committed, so each step is
-optional: run the ones you want to check. Later steps check the SHA-256 hashes recorded
-by earlier ones and stop if they do not match, so after you rerun a step, rerun the
-steps after it too. Times are for a laptop CPU.
+optional: run the ones you want to check. Each step reads what the earlier ones wrote, so
+after you rerun a step, rerun the steps after it too. Times are for a laptop CPU.
 
 **Step 1: Code groups and the split** (needs Step 0; about 2 minutes)
 
@@ -191,9 +190,8 @@ steps after it too. Times are for a laptop CPU.
 python prepare_data.py
 ```
 
-Writes `data/processed/`. Grouping runs in 4 processes (change with `--workers`) and
-caches the near-duplicate pairs in `data/processed/grouping_edges.csv` (125 MB, not in
-Git); `--force` rebuilds the cache.
+Writes `data/processed/`. Grouping runs in 4 processes (change with `--workers`). The
+near-duplicate pairs also go to `data/processed/grouping_edges.csv` (125 MB, not in Git).
 
 **Step 2: Demo and pilot** (seconds)
 
@@ -219,12 +217,12 @@ python run_supervised.py evaluate   # also merges all seven strategies -> result
 **Step 5: 100-seed experiment** (about 5 minutes in total)
 
 ```bash
-python run_repeated.py prepare                      # records the frozen inputs and their hashes
-python run_repeated.py worker --family baseline     # random, static, greedy, Thompson sampling
-python run_repeated.py worker --family supervised   # logistic regression, XGBoost
-python run_repeated.py worker --family dqn
-python run_repeated.py summarize                    # -> results/repeated100/summary.csv and other tables
+python run_repeated.py   # -> results/repeated100/summary.csv and other tables
 ```
+
+It runs the pattern strategies, the two supervised models and the DQN in three separate
+processes, then writes the summaries. `--family baseline` (or `supervised`, `dqn`) runs one
+group only.
 
 The results figure above is drawn in `analysis.ipynb`, section 12.
 
@@ -246,10 +244,8 @@ committed models.
 pytest tests
 ```
 
-The 60 tests cover label isolation, budget and duplicate-review checks, reproducibility,
-data preparation, both learned models and the 100-seed pipeline. They use the committed
-`data/processed/` files and do not need the raw dataset. One supervised test runs only on
-macOS.
+The 40 tests cover label hiding, the review budget, reproducibility, data preparation, both
+learned models and the summary statistics. They do not need the raw dataset.
 
 ## Limitations
 

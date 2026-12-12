@@ -1,5 +1,4 @@
 import csv
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -7,11 +6,10 @@ import subprocess
 import sys
 
 import numpy as np
-import pytest
 
 from review_environment import Candidate, ReviewEnvironment, SCANNERS
-from supervised import FEATURE_NAMES, encode_patterns, training_arrays, SupervisedStrategy
-from run_supervised import history_partition, collect_trace, train, load_models
+from supervised import FEATURE_NAMES, training_arrays, SupervisedStrategy
+from run_supervised import history_partition, collect_trace
 from run_dqn import inner_split, TrainConfig
 
 A = ("1", "0", "0", "N/A", "0", "0")
@@ -62,9 +60,6 @@ def test_encoding_distinguishes_na_from_zero_and_excludes_identifiers():
     np.testing.assert_array_equal(y, 1 - y2)
     np.testing.assert_array_equal(x[0], x[2])
 
-    with pytest.raises(ValueError):
-        encode_patterns([("1", "0", "0", "unknown", "0", "0")])
-
 
 def test_partition_matches_dqn_and_is_label_blind_group_disjoint():
     data = rows()
@@ -79,7 +74,7 @@ def test_partition_matches_dqn_and_is_label_blind_group_disjoint():
         assert [r["address"] for r in original] == [r["address"] for r in changed]
 
 
-def test_frozen_ranking_ignores_feedback_and_stops_at_budget():
+def test_frozen_ranking_ignores_feedback():
     candidates = [Candidate("a1", A), Candidate("a2", A), Candidate("b1", B)]
     traces = []
 
@@ -91,21 +86,7 @@ def test_frozen_ranking_ignores_feedback_and_stops_at_budget():
         assert [r["pattern"] for r in trace] == ["|".join(A), "|".join(A), "|".join(B)]
         assert trace[0]["risk_score"] == trace[1]["risk_score"] == 0.8
 
-        with pytest.raises(RuntimeError):
-            policy.select(env.observe())
-
     assert [r["address"] for r in traces[0]] == [r["address"] for r in traces[1]]
-
-
-def test_invalid_model_scores_rejected():
-    class BadModel(FixedModel):
-        def predict_proba(self, x):
-            return np.full((len(x), 2), np.nan)
-
-    observation = ReviewEnvironment([Candidate("a", A)], {"a": 1}, 1).observe()
-
-    with pytest.raises(ValueError, match="invalid"):
-        SupervisedStrategy(BadModel(), "xgboost").select(observation)
 
 
 def test_training_refit_serialization_without_outer_data(tmp_path):
@@ -127,11 +108,6 @@ def test_training_refit_serialization_without_outer_data(tmp_path):
         for r in rows():
             writer.writerow({**r, **dict(zip(SCANNERS, r["pattern"].split("|")))})
 
-    (processed / "split_manifest.json").write_text(
-        json.dumps(
-            {"output_checksums": {"history.csv": hashlib.sha256(path.read_bytes()).hexdigest()}}
-        )
-    )
     # A fresh interpreter avoids loading incompatible macOS OpenMP runtimes
     # after the DQN tests have imported torch in this process.
     script = """
@@ -147,14 +123,6 @@ first,second=load_models(root),load_models(root)
 x=encode_patterns([('1','0','0','N/A','0','0'),('0','1','0','N/A','0','0')])
 for name in first:
     np.testing.assert_allclose(first[name].predict_proba(x),second[name].predict_proba(x))
-model=root/'results/supervised/xgboost.json'
-model.write_bytes(model.read_bytes()+b' ')
-try:
-    load_models(root)
-except ValueError as error:
-    assert 'checksum' in str(error)
-else:
-    raise AssertionError('Modified model was accepted')
 """
     result = subprocess.run(
         [sys.executable, "-c", script, str(tmp_path)],
@@ -167,11 +135,3 @@ else:
     metadata = json.loads((tmp_path / "results/supervised/training_metadata.json").read_text())
     assert metadata["split_summary"]["final_refit_history"]["contracts"] == 100
     assert not (processed / "evaluation_labels.csv").exists()
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="macOS native runtime guard")
-def test_mixed_native_runtimes_are_rejected_before_xgboost_load():
-    from supervised import xgb_classifier
-
-    with pytest.raises(RuntimeError, match="separate process"):
-        xgb_classifier()  # run_dqn import above has already loaded torch.

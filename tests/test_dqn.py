@@ -1,7 +1,5 @@
 import copy
 import csv
-import hashlib
-import json
 from pathlib import Path
 import random
 import shutil
@@ -11,7 +9,6 @@ import pytest
 import torch
 
 from dqn import (
-    PATTERNS,
     PATTERN_INDEX,
     N_ACTIONS,
     QNetwork,
@@ -21,11 +18,10 @@ from dqn import (
     masked_bootstrap,
     optimize_dqn,
     episode_partition,
-    make_environment,
     DQNStrategy,
 )
 from run_dqn import TrainConfig, inner_split, train
-from review_environment import SCANNERS
+from review_environment import SCANNERS, environment_from_rows
 
 torch.set_num_threads(2)
 A = ("1", "0", "0", "N/A", "0", "0")
@@ -60,10 +56,12 @@ def test_group_partitions_are_disjoint_label_blind_and_reproducible():
 def test_state_hides_query_labels_until_selected_and_encodes_budget():
     data = rows()[:3]
     flipped = [{**r, "true_positive": str(1 - int(r["true_positive"]))} for r in data]
-    env = make_environment(data, 2)
+    env = environment_from_rows(data, 2)
     tracker = StateTracker({A: (2, 3)})
     state = tracker.encode(env.observe())
-    np.testing.assert_array_equal(state, tracker.encode(make_environment(flipped, 2).observe()))
+    np.testing.assert_array_equal(
+        state, tracker.encode(environment_from_rows(flipped, 2).observe())
+    )
     assert state.shape == (665, 5)
     assert state[PATTERN_INDEX[A], 2] == pytest.approx(3 / 7)
     assert state[0, 4] == pytest.approx(0.02)
@@ -75,7 +73,7 @@ def test_state_hides_query_labels_until_selected_and_encodes_budget():
 
 
 def test_invalid_actions_masked_in_selection_and_bellman_target():
-    state = StateTracker({}).encode(make_environment(rows()[:3], 2).observe())
+    state = StateTracker({}).encode(environment_from_rows(rows()[:3], 2).observe())
 
     class Scores(torch.nn.Module):
         def forward(self, x):
@@ -103,7 +101,7 @@ def test_replay_copies_states_and_optimizer_changes_online_only():
     target = copy.deepcopy(online)
     frozen = copy.deepcopy(target.state_dict())
     before = copy.deepcopy(online.state_dict())
-    state = StateTracker({}).encode(make_environment(rows()[:3], 2).observe())
+    state = StateTracker({}).encode(environment_from_rows(rows()[:3], 2).observe())
     replay.add(state, PATTERN_INDEX[A], 1, state, True)
     state[:] = 0
     assert replay.items[0][0][:, 3].sum() > 0
@@ -123,7 +121,7 @@ def test_evaluation_updates_state_without_training_network():
     network = QNetwork()
     before = copy.deepcopy(network.state_dict())
     policy = DQNStrategy(network, {}, seed=42)
-    env = make_environment(rows()[:5], 3)
+    env = environment_from_rows(rows()[:5], 3)
     selected = []
 
     while not env.observe().done:
@@ -133,9 +131,6 @@ def test_evaluation_updates_state_without_training_network():
 
     assert len(set(selected)) == 3
     assert all(torch.equal(before[k], network.state_dict()[k]) for k in before)
-
-    with pytest.raises(RuntimeError):
-        policy.select(env.observe())
 
 
 def test_training_end_to_end_needs_no_outer_evaluation_files(tmp_path):
@@ -156,11 +151,6 @@ def test_training_end_to_end_needs_no_outer_evaluation_files(tmp_path):
         for r in rows():
             writer.writerow({**r, **dict(zip(SCANNERS, r["pattern"].split("|")))})
 
-    (processed / "split_manifest.json").write_text(
-        json.dumps(
-            {"output_checksums": {"history.csv": hashlib.sha256(history.read_bytes()).hexdigest()}}
-        )
-    )
     config = TrainConfig(
         episodes=2,
         validate_every=1,

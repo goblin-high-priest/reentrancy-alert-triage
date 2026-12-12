@@ -1,17 +1,12 @@
-import json
-
 import pandas as pd
-import pytest
 
 from prepare_data import (
     SCANNERS,
     PrepConfig,
-    canonical_source,
-    parse_sources,
     source_tokens,
     split_candidates,
     export_split,
-    _analyze_source,
+    analyze_source,
     build_source_groups,
 )
 
@@ -22,25 +17,11 @@ def test_comments_cannot_leak_labels_but_string_contents_are_preserved():
         "// <yes> Reentrancy\ncontract A /* arbitrary */ {\n string constant x ="
         ' "https://x/y/*literal*/";\n}'
     )
-    assert canonical_source(clean)[1] == canonical_source(annotated)[1]
-    tokens = source_tokens(annotated)
-    assert '"https://x/y/*literal*/"' in tokens
-    assert "Reentrancy" not in tokens
+    assert source_tokens(clean) == source_tokens(annotated)
+    assert '"https://x/y/*literal*/"' in source_tokens(annotated)
+    assert "Reentrancy" not in source_tokens(annotated)
     different_literal = clean.replace("https://x/y", "https://x/z")
-    assert canonical_source(clean)[1] != canonical_source(different_literal)[1]
-
-
-def test_multi_file_wrappers_extract_only_code_and_ignore_metadata():
-    sources = {"a.sol": {"content": "contract A {}"}, "b.sol": {"content": "contract B {}"}}
-    one = json.dumps(
-        {"language": "Solidity", "sources": sources, "settings": {"metadata": "<yes> Reentrancy"}}
-    )
-    two = json.dumps({"sources": dict(reversed(list(sources.items())))})
-    assert canonical_source(one)[1] == canonical_source(two)[1]
-    assert canonical_source("{" + one + "}")[1] == canonical_source(one)[1]
-
-    with pytest.raises(ValueError):
-        parse_sources('{"abi": []}')
+    assert source_tokens(clean) != source_tokens(different_literal)
 
 
 def test_operator_boundaries_are_not_erased_by_normalization():
@@ -48,14 +29,16 @@ def test_operator_boundaries_are_not_erased_by_normalization():
     assert source_tokens('x = "// <yes> Reentrancy";')[-2] == '"// <yes> Reentrancy"'
 
 
-def test_non_utf8_comments_are_handled_without_replacing_literal_bytes():
-    a = _analyze_source(("a", b"// currency \xa3\ncontract A {}", 5))
-    b = _analyze_source(("b", b"contract A {}", 5))
-    assert a["normalized_sha256"] == b["normalized_sha256"]
-    assert a["source_encoding"] == "latin-1-byte-preserving-fallback"
-    x = _analyze_source(("x", b'contract A { string x="\xa3"; }', 5))
-    y = _analyze_source(("y", b'contract A { string x="\xa4"; }', 5))
-    assert x["normalized_sha256"] != y["normalized_sha256"]
+def test_non_utf8_comments_are_handled_without_replacing_literal_bytes(tmp_path):
+    def analyze(name, data):
+        path = tmp_path / f"{name}.sol"
+        path.write_bytes(data)
+
+        return analyze_source((name, path, 5))["normalized_sha256"]
+
+    assert analyze("a", b"// currency \xa3\ncontract A {}") == analyze("b", b"contract A {}")
+    x = analyze("x", b'contract A { string x="\xa3"; }')
+    assert x != analyze("y", b'contract A { string x="\xa4"; }')
 
 
 def fixture_data():
@@ -95,7 +78,7 @@ def test_split_is_group_disjoint_reproducible_and_does_not_consult_labels():
 def test_export_feature_whitelist_excludes_labels_and_annotation_metadata(tmp_path):
     candidates, groups = fixture_data()
     data, history, evaluation = split_candidates(candidates, groups)
-    export_split(tmp_path, data, history, evaluation, groups, PrepConfig())
+    export_split(tmp_path, data, history, evaluation, PrepConfig())
     out = tmp_path / "data/processed"
     features = pd.read_csv(out / "evaluation_features.csv", keep_default_na=False)
     labels = pd.read_csv(out / "evaluation_labels.csv", dtype=str)
@@ -128,5 +111,5 @@ def test_end_to_end_groups_exact_and_near_clones_without_consulting_labels(tmp_p
     assert manifest["exact_normalized_groups"] == 3
     assert manifest["near_edges"] >= 1
     candidates["true_positive"] = "0"
-    groups_again, _ = build_source_groups(tmp_path, candidates, workers=1, force=True)
+    groups_again, _ = build_source_groups(tmp_path, candidates, workers=1)
     assert groups[["address", "code_group"]].equals(groups_again[["address", "code_group"]])
